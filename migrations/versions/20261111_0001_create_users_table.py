@@ -1,8 +1,8 @@
 """create users table
 
-Revision ID: 20261110_0001
+Revision ID: 20261111_0001
 Revises:
-Create Date: 2026-11-10
+Create Date: 2026-11-11
 """
 
 from typing import Sequence, Union
