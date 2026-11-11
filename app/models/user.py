@@ -21,7 +21,15 @@ class User(Base):
         default=uuid.uuid4,
         server_default=text("gen_random_uuid()"),
     )
-    google_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    google_id: Mapped[str | None] = mapped_column(
+    String(255),
+    unique=True,
+    nullable=True,
+)
+    password_hash: Mapped[str | None] = mapped_column(
+    String(255),
+    nullable=True,
+)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     profile_picture: Mapped[str | None] = mapped_column(String(1000), nullable=True)
