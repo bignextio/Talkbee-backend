@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from uuid import uuid4
 
 import jwt
 from dotenv import load_dotenv
@@ -22,6 +23,11 @@ if len(JWT_SECRET_KEY) < 32:
 
 if JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
     raise ValueError("JWT expiration must be positive")
+
+JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(
+    os.getenv("JWT_REFRESH_TOKEN_EXPIRE_DAYS", "7")
+)
+
 
 
 def create_access_token(user_id: UUID) -> str:
@@ -75,3 +81,56 @@ def decode_access_token(token: str) -> UUID:
         ) from exc
 
     return user_id
+
+
+def create_refresh_token(user_id: UUID) -> str:
+    now = datetime.now(timezone.utc)
+
+    payload = {
+        "sub": str(user_id),
+        "iat": now,
+        "exp": now + timedelta(days=JWT_REFRESH_TOKEN_EXPIRE_DAYS),
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "token_type": "refresh",
+        "jti": str(uuid4()),
+    }
+
+    return jwt.encode(
+        payload,
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
+
+def decode_refresh_token(token: str) -> tuple[UUID, str]:
+    payload = jwt.decode(
+        token,
+        JWT_SECRET_KEY,
+        algorithms=[JWT_ALGORITHM],
+        issuer=JWT_ISSUER,
+        audience=JWT_AUDIENCE,
+        options={
+            "require": [
+                "sub",
+                "iat",
+                "exp",
+                "iss",
+                "aud",
+                "token_type",
+                "jti",
+            ]
+        },
+    )
+
+    if payload.get("token_type") != "refresh":
+        raise jwt.InvalidTokenError("Not a refresh token")
+
+    try:
+        user_id = UUID(payload["sub"])
+        token_id = UUID(payload["jti"])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise jwt.InvalidTokenError(
+            "Invalid refresh token payload"
+        ) from exc
+
+    return user_id, str(token_id)
