@@ -60,9 +60,6 @@ urllib3==2.8.0
 uvicorn==0.54.0
 watchfiles==1.3.0
 websockets==17.4
-<<<<<<< HEAD
 PyJWT[crypto]==2.15.1
-=======
 pwdlib[argon2]==0.3.1
 pytest==9.2.0
->>>>>>> 599efee36ee4bdb28ffbdeb0124ce316e7bef877
