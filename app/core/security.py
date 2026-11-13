@@ -135,37 +135,76 @@ def decode_refresh_token(token: str) -> tuple[UUID, str]:
 
     return user_id, str(token_id)
 
-from pwdlib import PasswordHash
-
-password_hash = PasswordHash.recommended()
-
-
-def hash_password(password: str) -> str:
-    """Hash a password securely using Argon2."""
-    validate_password(password)
-    return password_hash.hash(password)
+import jwt
+from dotenv import load_dotenv
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify a password against its stored hash."""
-    return password_hash.verify(plain_password, hashed_password)
+load_dotenv()
+
+JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
+JWT_ALGORITHM = "HS256"
+JWT_ISSUER = os.environ["JWT_ISSUER"]
+JWT_AUDIENCE = os.environ["JWT_AUDIENCE"]
+
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(
+    os.environ["JWT_ACCESS_TOKEN_EXPIRE_MINUTES"]
+)
+
+if len(JWT_SECRET_KEY) < 32:
+    raise ValueError("JWT_SECRET_KEY must be at least 32 characters")
+
+if JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
+    raise ValueError("JWT expiration must be positive")
 
 
-def validate_password(password: str) -> bool:
-    """Validate minimum password requirements."""
-    if len(password) < 8:
-        raise ValueError("Password must contain at least 8 characters.")
+def create_access_token(user_id: UUID) -> str:
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(
+        minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+    )
 
-    if not any(char.isupper() for char in password):
-        raise ValueError("Password must contain an uppercase letter.")
+    payload = {
+        "sub": str(user_id),
+        "iat": now,
+        "exp": expires_at,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "token_type": "access",
+    }
 
-    if not any(char.islower() for char in password):
-        raise ValueError("Password must contain a lowercase letter.")
+    return jwt.encode(
+        payload,
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM,
+    )
 
-    if not any(char.isdigit() for char in password):
-        raise ValueError("Password must contain a number.")
+def decode_access_token(token: str) -> UUID:
+    payload = jwt.decode(
+        token,
+        JWT_SECRET_KEY,
+        algorithms=[JWT_ALGORITHM],
+        issuer=JWT_ISSUER,
+        audience=JWT_AUDIENCE,
+        options={
+            "require": [
+                "sub",
+                "iat",
+                "exp",
+                "iss",
+                "aud",
+                "token_type",
+            ]
+        },
+    )
 
-    if not any(not char.isalnum() for char in password):
-        raise ValueError("Password must contain a special character.")
+    if payload["token_type"] != "access":
+        raise jwt.InvalidTokenError("Invalid token type")
 
-    return True
+    try:
+        user_id = UUID(payload["sub"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise jwt.InvalidTokenError(
+            "Invalid user identifier"
+        ) from exc
+
+    return user_id
