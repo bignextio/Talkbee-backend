@@ -6,7 +6,6 @@ from sqlalchemy import engine_from_config, pool
 from app.core.database import Base, settings
 from app.models import User  # noqa: F401 - register model metadata
 
-from app.models.refresh_token import RefreshToken
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
