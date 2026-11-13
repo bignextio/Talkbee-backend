@@ -28,61 +28,6 @@ JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(
     os.getenv("JWT_REFRESH_TOKEN_EXPIRE_DAYS", "7")
 )
 
-
-
-def create_access_token(user_id: UUID) -> str:
-    now = datetime.now(timezone.utc)
-    expires_at = now + timedelta(
-        minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES
-    )
-
-    payload = {
-        "sub": str(user_id),
-        "iat": now,
-        "exp": expires_at,
-        "iss": JWT_ISSUER,
-        "aud": JWT_AUDIENCE,
-        "token_type": "access",
-    }
-
-    return jwt.encode(
-        payload,
-        JWT_SECRET_KEY,
-        algorithm=JWT_ALGORITHM,
-    )
-
-def decode_access_token(token: str) -> UUID:
-    payload = jwt.decode(
-        token,
-        JWT_SECRET_KEY,
-        algorithms=[JWT_ALGORITHM],
-        issuer=JWT_ISSUER,
-        audience=JWT_AUDIENCE,
-        options={
-            "require": [
-                "sub",
-                "iat",
-                "exp",
-                "iss",
-                "aud",
-                "token_type",
-            ]
-        },
-    )
-
-    if payload["token_type"] != "access":
-        raise jwt.InvalidTokenError("Invalid token type")
-
-    try:
-        user_id = UUID(payload["sub"])
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise jwt.InvalidTokenError(
-            "Invalid user identifier"
-        ) from exc
-
-    return user_id
-
-
 def create_refresh_token(user_id: UUID) -> str:
     now = datetime.now(timezone.utc)
 
