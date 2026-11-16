@@ -1,0 +1,80 @@
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.user import User
+
+
+class GoogleAccountConflictError(Exception):
+    """A Google account conflicts with an existing account."""
+
+
+class InactiveUserError(Exception):
+    """The user account has been deactivated."""
+
+
+def get_or_create_google_user(
+    db: Session,
+    google_user: dict,
+) -> tuple[User, bool]:
+    """
+    Find or create a TalkBee user from verified Google claims.
+
+    Returns:
+        (user, is_new_user)
+    """
+
+    google_id = google_user["google_id"]
+    email = google_user["email"].strip().casefold()
+
+    # Step 1: Look for an existing Google account.
+    user = db.scalar(
+        select(User).where(User.google_id == google_id)
+    )
+
+    if user is not None:
+        if not user.is_active:
+            raise InactiveUserError()
+
+        return user, False
+
+    # Step 2: Do not silently link an existing email account.
+    existing_email_user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if existing_email_user is not None:
+        raise GoogleAccountConflictError()
+
+    # Step 3: Create the new user.
+    user = User(
+        google_id=google_id,
+        email=email,
+        name=google_user.get("name"),
+        profile_picture=google_user.get("profile_picture"),
+        is_active=True,
+    )
+
+    try:
+        # SAVEPOINT lets us recover from a concurrent insert
+        # without rolling back the entire outer transaction.
+        with db.begin_nested():
+            db.add(user)
+            db.flush()
+
+    except IntegrityError:
+        # Another request may have created this Google user.
+        user = db.scalar(
+            select(User).where(User.google_id == google_id)
+        )
+
+        if user is not None:
+            if not user.is_active:
+                raise InactiveUserError()
+
+            return user, False
+
+        # Or another account may now own the email.
+        raise GoogleAccountConflictError()
+
+    return user, True
