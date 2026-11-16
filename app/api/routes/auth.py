@@ -95,4 +95,46 @@ def refresh_access_token(
         refresh_token=new_refresh_token,
         token_type="bearer",
     )
+@router.post("/logout")
+def logout(
+    request: RefreshTokenRequest,
+    db: Session = Depends(get_db),
+):
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid, expired, or revoked refresh token",
+    )
 
+    # Step 1: Validate the refresh JWT
+    try:
+        user_id, token_id = decode_refresh_token(request.refresh_token)
+    except jwt.InvalidTokenError:
+        raise unauthorized
+
+    # Step 2: Revoke the refresh token
+    try:
+        revoked = revoke_refresh_token(
+            db,
+            UUID(token_id),
+            request.refresh_token,
+        )
+
+        if not revoked:
+            db.rollback()
+            raise unauthorized
+
+        # Step 3: Save revocation to PostgreSQL
+        db.commit()
+
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to logout",
+        )
+
+    return {
+        "message": "Logged out successfully"
+    }
