@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI
 from app.api.routes.auth import router as auth_router
+from app.api.routes.profile import router as profile_router
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
@@ -10,6 +11,7 @@ app = FastAPI(
 )
 
 
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -17,7 +19,6 @@ app.add_middleware(
         "http://127.0.0.1:5500",
         "http://localhost:5501",
         "http://127.0.0.1:5501",
-        ],
     ],
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
@@ -27,6 +28,7 @@ app.add_middleware(
 
 # Register authentication endpoints
 app.include_router(auth_router)
+app.include_router(profile_router)
 
 
 @app.get("/")
