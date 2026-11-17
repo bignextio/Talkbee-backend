@@ -20,11 +20,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     subject_enum = postgresql.ENUM(
-        "coin",
-        "call",
-        "other",
-        name="support_ticket_subject",
-    )
+    "coin",
+    "call",
+    "other",
+    name="support_ticket_subject",
+    create_type=False,
+)
     subject_enum.create(op.get_bind(), checkfirst=True)
 
     op.create_table(
