@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 from app.api.routes.auth import router as auth_router
 from app.api.routes.profile import router as profile_router
+from app.api.routes.support_tickets import router as support_tickets_router
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
@@ -31,6 +32,7 @@ app.add_middleware(
 # Register authentication endpoints
 app.include_router(auth_router)
 app.include_router(profile_router)
+app.include_router(support_tickets_router)
 
 
 @app.get("/")
