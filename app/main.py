@@ -1,4 +1,6 @@
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.openapi.docs import (
     get_swagger_ui_html,
@@ -12,7 +14,19 @@ from app.core.database import engine
 from app.api.routes.auth import router as auth_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
+from app.services.livekit_service import LiveKitService
 from fastapi.middleware.cors import CORSMiddleware
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Create one LiveKit client for the process and close it on shutdown."""
+    service = LiveKitService()
+    application.state.livekit_service = service
+    try:
+        yield
+    finally:
+        await service.aclose()
 
 
 app = FastAPI(
@@ -21,6 +35,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url=None,
     redoc_url=None,
+    lifespan=lifespan,
 )
 
 

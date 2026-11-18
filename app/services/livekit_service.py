@@ -1,0 +1,151 @@
+"""Application wrapper for LiveKit tokens and room management."""
+
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+from livekit import api
+
+from app.core.config import settings
+
+
+class LiveKitService:
+    """Reusable asynchronous LiveKit server client."""
+
+    def __init__(self) -> None:
+        missing = [
+            key
+            for key, value in (
+                ("LIVEKIT_URL", settings.LIVEKIT_URL),
+                ("LIVEKIT_API_KEY", settings.LIVEKIT_API_KEY),
+                ("LIVEKIT_API_SECRET", settings.LIVEKIT_API_SECRET),
+            )
+            if not value.strip()
+        ]
+        if missing:
+            raise RuntimeError(
+                "LiveKit configuration is missing: " + ", ".join(missing)
+            )
+        self._client = api.LiveKitAPI(
+            url=settings.LIVEKIT_URL,
+            api_key=settings.LIVEKIT_API_KEY,
+            api_secret=settings.LIVEKIT_API_SECRET,
+        )
+
+    @staticmethod
+    def _validate_room_name(room_name: str) -> str:
+        if not isinstance(room_name, str) or not room_name.strip():
+            raise ValueError("room_name must be a non-empty string")
+        if len(room_name) > 255:
+            raise ValueError("room_name must be at most 255 characters")
+        return room_name.strip()
+
+    def generate_token(
+        self,
+        room_name: str,
+        user_id: str,
+        participant_name: str,
+        can_publish: bool = True,
+    ) -> str:
+        """Create a room-scoped participant token valid for one hour."""
+        room_name = self._validate_room_name(room_name)
+        try:
+            identity = str(UUID(str(user_id)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("user_id must be a valid UUID") from exc
+        if not isinstance(participant_name, str) or not participant_name.strip():
+            raise ValueError("participant_name must be a non-empty string")
+        if len(participant_name.strip()) > 128:
+            raise ValueError("participant_name must be at most 128 characters")
+
+        token = api.AccessToken(
+            api_key=settings.LIVEKIT_API_KEY,
+            api_secret=settings.LIVEKIT_API_SECRET,
+        )
+        return (
+            token.with_identity(identity)
+            .with_name(participant_name.strip())
+            .with_ttl(timedelta(hours=1))
+            .with_grants(
+                api.VideoGrants(
+                    room_join=True,
+                    room=room_name,
+                    can_publish=can_publish,
+                    can_subscribe=True,
+                    can_publish_data=can_publish,
+                )
+            )
+            .to_jwt()
+        )
+
+    @staticmethod
+    def _error_code(error: Exception) -> str:
+        code = getattr(error, "code", "")
+        return str(getattr(code, "name", code)).upper()
+
+    async def create_room(
+        self,
+        room_name: str,
+        max_participants: int = 2,
+    ) -> dict[str, Any]:
+        """Create a room idempotently and return its information."""
+        room_name = self._validate_room_name(room_name)
+        if isinstance(max_participants, bool) or not isinstance(max_participants, int):
+            raise ValueError("max_participants must be a positive integer")
+        if max_participants < 1:
+            raise ValueError("max_participants must be a positive integer")
+
+        request = api.CreateRoomRequest(
+            name=room_name,
+            max_participants=max_participants,
+        )
+        try:
+            room = await self._client.room.create_room(request)
+        except Exception as exc:
+            # A prior request, or a concurrent request, may already have created it.
+            if self._error_code(exc) not in {"ALREADY_EXISTS", "ALREADYEXISTS"}:
+                raise
+            existing = await self._find_room(room_name)
+            if existing is None:
+                raise
+            room = existing
+        return self._room_dict(room)
+
+    async def _find_room(self, room_name: str) -> Any | None:
+        response = await self._client.room.list_rooms(
+            api.ListRoomsRequest(names=[room_name])
+        )
+        return next(
+            (room for room in response.rooms if room.name == room_name), None
+        )
+
+    @staticmethod
+    def _room_dict(room: Any) -> dict[str, Any]:
+        return {
+            "name": room.name,
+            "num_participants": room.num_participants,
+            "max_participants": room.max_participants,
+            "creation_time": getattr(room, "creation_time", None),
+            "metadata": getattr(room, "metadata", ""),
+        }
+
+    async def get_room(self, room_name: str) -> dict[str, Any] | None:
+        """Return room details, or ``None`` when the room does not exist."""
+        room_name = self._validate_room_name(room_name)
+        room = await self._find_room(room_name)
+        return self._room_dict(room) if room is not None else None
+
+    async def delete_room(self, room_name: str) -> bool:
+        """Delete a room; return ``False`` when it was already absent."""
+        room_name = self._validate_room_name(room_name)
+        try:
+            await self._client.room.delete_room(api.DeleteRoomRequest(room=room_name))
+        except Exception as exc:
+            if self._error_code(exc) in {"NOT_FOUND", "NOTFOUND"}:
+                return False
+            raise
+        return True
+
+    async def aclose(self) -> None:
+        """Close the SDK's shared HTTP client."""
+        await self._client.aclose()
