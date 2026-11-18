@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.user import User
 from app.services.livekit_service import LiveKitService
+from app.services.presence_service import PresenceService
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -18,6 +19,14 @@ def get_livekit_service(request: Request) -> LiveKitService:
     service = getattr(request.app.state, "livekit_service", None)
     if service is None:
         raise RuntimeError("LiveKit service has not been initialized")
+    return service
+
+
+def get_presence_service(request: Request) -> PresenceService:
+    """Return the Redis-backed presence service initialized by lifespan."""
+    service = getattr(request.app.state, "presence_service", None)
+    if service is None:
+        raise RuntimeError("Host presence service has not been initialized")
     return service
 
 
