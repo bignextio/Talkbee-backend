@@ -5,7 +5,8 @@ from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, validates
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+
 
 from app.core.database import Base
 
@@ -44,6 +45,12 @@ class User(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+    host: Mapped["Host | None"] = relationship(
+    "Host",
+    back_populates="user",
+    uselist=False,
     )
 
     @validates("email")
