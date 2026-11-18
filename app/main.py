@@ -4,7 +4,10 @@ from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
 )
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from app.core.database import engine
 
 from app.api.routes.auth import router as auth_router
 from app.api.routes.profile import router as profile_router
@@ -295,7 +298,43 @@ def home():
     return {"message": "Welcome to TalkBee API"}
 
 
-# Health Check
-@app.get("/health")
+# Health and Readiness Check
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="Check API health and database readiness",
+    responses={
+        503: {
+            "description": "PostgreSQL database is unavailable"
+        }
+    }
+)
 def health_check():
-    return {"status": "healthy"}
+    try:
+        # Check PostgreSQL connectivity
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        # Database is working
+        return {
+            "status": "healthy",
+            "service": "talkbee-backend",
+            "checks": {
+                "api": "healthy",
+                "database": "healthy"
+            }
+        }
+
+    except SQLAlchemyError:
+        # Database is unavailable
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "service": "talkbee-backend",
+                "checks": {
+                    "api": "healthy",
+                    "database": "unhealthy"
+                }
+            }
+        )
