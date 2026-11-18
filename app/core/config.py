@@ -1,5 +1,6 @@
 """Central application configuration."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,13 @@ class Settings(BaseSettings):
     LIVEKIT_URL: str = ""
     LIVEKIT_API_KEY: str = ""
     LIVEKIT_API_SECRET: str = ""
+    REDIS_URL: str = ""
+    REDIS_DISABLE_SSL_VERIFY: bool = False
+    HOST_PRESENCE_HEARTBEAT_SECONDS: int = Field(default=25, ge=1)
+    HOST_PRESENCE_TTL_SECONDS: int = Field(default=75, ge=1)
+    HOST_PRESENCE_RECONNECT_GRACE_SECONDS: int = Field(default=10, ge=0)
+    HOST_PRESENCE_RESERVATION_TTL_SECONDS: int = Field(default=60, ge=1)
+    HOST_PRESENCE_WS_TICKET_TTL_SECONDS: int = Field(default=60, ge=1)
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
@@ -9,6 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 
 from app.core.database import Base
+
+if TYPE_CHECKING:
+    from app.models.call import Call
+    from app.models.host import Host
 
 
 class User(Base):
@@ -51,6 +56,11 @@ class User(Base):
     "Host",
     back_populates="user",
     uselist=False,
+    )
+    initiated_calls: Mapped[list["Call"]] = relationship(
+        "Call",
+        foreign_keys="Call.caller_id",
+        back_populates="caller",
     )
 
     @validates("email")
