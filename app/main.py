@@ -1,4 +1,5 @@
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,23 +13,39 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import engine
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
 from app.api.routes.hosts import router as hosts_router
+from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
+from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
 
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Create one LiveKit client for the process and close it on shutdown."""
-    service = LiveKitService()
-    application.state.livekit_service = service
+    """Initialize shared LiveKit and Redis clients for the process lifetime."""
+    livekit_service = LiveKitService()
+    redis_manager = RedisConnectionManager()
+    cleanup_task = None
     try:
+        redis_client = await redis_manager.connect()
+        presence_service = PresenceService(redis_client)
+        application.state.livekit_service = livekit_service
+        application.state.redis = redis_client
+        application.state.presence_service = presence_service
+        cleanup_task = asyncio.create_task(presence_service.cleanup_loop())
         yield
     finally:
-        await service.aclose()
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            await asyncio.gather(cleanup_task, return_exceptions=True)
+        try:
+            await redis_manager.close()
+        finally:
+            await livekit_service.aclose()
 
 
 app = FastAPI(
@@ -60,6 +77,7 @@ app.add_middleware(
 
 # Register API Routers
 app.include_router(auth_router)
+app.include_router(host_presence_router)
 app.include_router(profile_router)
 app.include_router(support_tickets_router)
 app.include_router(hosts_router)
