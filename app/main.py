@@ -16,10 +16,12 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
+from app.api.routes.hosts import router as hosts_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
+
 
 
 @asynccontextmanager
@@ -67,7 +69,8 @@ app.add_middleware(
         "http://localhost:3000",
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    #allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -77,6 +80,7 @@ app.include_router(auth_router)
 app.include_router(host_presence_router)
 app.include_router(profile_router)
 app.include_router(support_tickets_router)
+app.include_router(hosts_router)
 
 
 # Custom Swagger UI
