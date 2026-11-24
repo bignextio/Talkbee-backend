@@ -7,12 +7,9 @@ from sqlalchemy import and_, or_, select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.core.redis import RedisConnectionManager
 from app.models.call import Call
 from app.services.billing_service import process_next_billing_interval
-from app.services.call_termination_service import process_termination_request
-from app.services.livekit_service import LiveKitService
-from app.services.presence_service import PresenceService
+from app.services.call_termination_service import enqueue_call_cleanup
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +21,7 @@ def _candidate_call_ids():
             .where(
                 or_(
                     and_(Call.status == "accepted", Call.connected_at.is_not(None), Call.termination_requested_at.is_(None)),
-                    and_(Call.status == "ended", Call.connected_at.is_not(None), Call.billing_reconciled_at.is_(None), Call.termination_completed_at.is_(None)),
+                    and_(Call.status == "ended", Call.connected_at.is_not(None), Call.billing_reconciled_at.is_(None)),
                     and_(Call.termination_requested_at.is_not(None), Call.termination_completed_at.is_(None)),
                 )
             )
@@ -38,33 +35,34 @@ def _process_interval(call_id):
         return process_next_billing_interval(db, call_id, datetime.now(timezone.utc))
 
 
+def _ensure_cleanup_event(call_id):
+    """Backfill outbox work for pending termination requests created earlier."""
+    with SessionLocal() as db:
+        call = db.get(Call, call_id)
+        if call is not None and call.termination_requested_at is not None and call.termination_completed_at is None:
+            enqueue_call_cleanup(db, call)
+            db.commit()
+
+
 async def run() -> None:
-    redis_manager = RedisConnectionManager()
-    redis = await redis_manager.connect()
-    presence = PresenceService(redis)
-    livekit = LiveKitService()
-    try:
-        while True:
-            try:
-                call_ids = await asyncio.to_thread(_candidate_call_ids)
-                for call_id in call_ids:
-                    try:
-                        # Every interval is an independent atomic transaction.
-                        for _ in range(1000):
-                            result = await asyncio.to_thread(_process_interval, call_id)
-                            if result == "billed" or result == "already_billed":
-                                continue
-                            if result in {"insufficient_balance", "termination_pending"}:
-                                await process_termination_request(call_id, livekit, presence)
-                            break
-                    except Exception as exc:
-                        logger.warning("Billing call %s deferred (%s)", call_id, type(exc).__name__)
-            except Exception as exc:
-                logger.error("Billing worker scan failed (%s)", type(exc).__name__)
-            await asyncio.sleep(settings.CALL_BILLING_POLL_SECONDS)
-    finally:
-        await livekit.aclose()
-        await redis_manager.close()
+    while True:
+        try:
+            call_ids = await asyncio.to_thread(_candidate_call_ids)
+            for call_id in call_ids:
+                try:
+                    # Every interval is an independent atomic transaction.
+                    for _ in range(1000):
+                        result = await asyncio.to_thread(_process_interval, call_id)
+                        if result == "billed" or result == "already_billed":
+                            continue
+                        if result == "termination_pending":
+                            await asyncio.to_thread(_ensure_cleanup_event, call_id)
+                        break
+                except Exception as exc:
+                    logger.warning("Billing call %s deferred (%s)", call_id, type(exc).__name__)
+        except Exception as exc:
+            logger.error("Billing worker scan failed (%s)", type(exc).__name__)
+        await asyncio.sleep(settings.CALL_BILLING_POLL_SECONDS)
 
 
 if __name__ == "__main__":

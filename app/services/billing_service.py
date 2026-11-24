@@ -13,6 +13,7 @@ from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
 from app.services.host_earnings_service import record_interval_earning
 from app.services.wallet_service import get_wallet_for_update, record_locked_wallet_change
+from app.services.call_termination_service import enqueue_call_cleanup
 
 
 def calculate_call_charge(coins_per_minute: int) -> dict[str, int]:
@@ -48,6 +49,7 @@ def request_termination(db: Session, call_id: uuid.UUID, reason: str, now: datet
         return False
     call.termination_requested_at = now or datetime.now(timezone.utc)
     call.termination_reason = reason
+    enqueue_call_cleanup(db, call)
     for target_type, target_id in (("host", str(call.host_id)), ("caller", str(call.caller_id))):
         db.add(OutboxEvent(
             event_type="call.insufficient_balance",
@@ -106,6 +108,7 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
         if wallet is None or wallet.balance_coins < charge["caller_charge"]:
             call.termination_requested_at = trusted_now
             call.termination_reason = "insufficient_balance"
+            enqueue_call_cleanup(db, call)
             for target_type, target_id in (("host", str(call.host_id)), ("caller", str(call.caller_id))):
                 db.add(OutboxEvent(event_type="call.insufficient_balance", aggregate_id=call.id,
                     payload={"target_type": target_type, "target_id": target_id, "host_id": str(call.host_id), "call_id": str(call.id), "message": "Your coin balance is insufficient to continue this call."}))

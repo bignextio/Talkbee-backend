@@ -16,9 +16,10 @@ from app.models.host import Host
 from app.models.outbox_event import OutboxEvent
 from app.models.user import User
 from app.models.wallet import Wallet
-from app.schemas.call import CallType, RejectCallRequest, StartCallRequest
+from app.schemas.call import CallEndReason, CallType, RejectCallRequest, StartCallRequest
 from app.services.presence_service import PresenceConflict, PresenceService
 from app.services.livekit_service import LiveKitService
+from app.services.call_termination_service import enqueue_call_cleanup
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -215,6 +216,79 @@ async def cancel_call(db: Session, user: User, call_id: uuid.UUID, presence: Pre
     except Exception:
         pass
     return {"success": True, "message": "Call cancelled successfully", "data": {"call_id": call_id, "status": "cancelled"}}
+
+def _end_call(db: Session, call_id: uuid.UUID, user: User, reason: CallEndReason):
+    """Authorize and persist an active-call termination under a row lock."""
+    try:
+        try:
+            call_id = uuid.UUID(str(call_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(404, "Call not found") from exc
+        call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
+        if call is None:
+            raise HTTPException(404, "Call not found")
+
+        host = db.get(Host, call.host_id)
+        if call.caller_id != user.id and (host is None or host.user_id != user.id):
+            raise HTTPException(403, "You are not a participant in this call")
+
+        # There is no administrator role/authorization dependency in this API.
+        # Participants may only request a normal manual end; disconnect/failure
+        # reasons are reserved for trusted internal lifecycle processing.
+        if reason is not CallEndReason.USER_ENDED:
+            raise HTTPException(403, "This termination reason is reserved for trusted system actions")
+
+        if call.status == "ended":
+            result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
+            db.rollback()
+            return result
+        if call.status != "accepted":
+            raise HTTPException(409, f"A call in {call.status} state cannot be ended here")
+
+        now = datetime.now(timezone.utc)
+        call.status = "ended"
+        call.ended_at = now
+        call.duration_seconds = (
+            max(0, int((now - call.connected_at).total_seconds()))
+            if call.connected_at is not None else 0
+        )
+        call.termination_requested_at = call.termination_requested_at or now
+        call.termination_reason = "user_ended"
+        call.updated_at = now
+        enqueue_call_cleanup(db, call)
+
+        event_data = {
+            "call_id": str(call.id), "status": "ended", "reason": "user_ended",
+            "duration_seconds": call.duration_seconds, "ended_at": now.isoformat(),
+        }
+        for target_type, target_id in (("caller", call.caller_id), ("host", call.host_id)):
+            db.add(OutboxEvent(event_type="call_ended", aggregate_id=call.id, payload={
+                **event_data, "target_type": target_type, "target_id": str(target_id),
+                "host_id": str(call.host_id),
+            }))
+        result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
+        db.commit()
+        return result
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+async def end_call(
+    db: Session,
+    call_id: uuid.UUID,
+    user: User,
+    reason: CallEndReason,
+):
+    """Commit call termination and durable cleanup/notification jobs."""
+    result = await run_in_threadpool(_end_call, db, call_id, user, reason)
+    call_id, call_status, duration, ended_at, _host_id = result
+    return {"success": True, "message": "Call ended successfully", "data": {
+        "call_id": call_id, "status": call_status,
+        "duration_seconds": duration, "ended_at": ended_at,
+    }}
 
 def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
     call = db.get(Call, call_id)

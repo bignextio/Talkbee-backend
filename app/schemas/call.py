@@ -43,6 +43,29 @@ class RejectCallRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{"reason": "host_rejected"}]})
     reason: str = Field(default="host_rejected", description="Reason recorded when rejecting the incoming call.")
 
+class CallEndReason(str, Enum):
+    USER_ENDED = "user_ended"
+    CALLER_DISCONNECTED = "caller_disconnected"
+    HOST_DISCONNECTED = "host_disconnected"
+    CONNECTION_FAILED = "connection_failed"
+    ADMIN_TERMINATED = "admin_terminated"
+
+class EndCallRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{"reason": "user_ended"}]})
+    reason: CallEndReason = Field(default=CallEndReason.USER_ENDED, description="Public participants may request only user_ended. Disconnect, failure, and administrator reasons are reserved for trusted backend workflows.")
+
+class EndCallData(BaseModel):
+    call_id: UUID
+    status: str
+    duration_seconds: int
+    ended_at: datetime
+
+class EndCallResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "message": "Call ended successfully", "data": {"call_id": "22222222-2222-4222-8222-222222222222", "status": "ended", "duration_seconds": 325, "ended_at": "2026-11-18T10:35:25Z"}}]})
+    success: bool = True
+    message: str
+    data: EndCallData
+
 class AcceptCallResponse(BaseModel):
     success: bool = True
     message: str = "Call accepted successfully"

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_livekit_service, get_presence_service
 from app.models.user import User
-from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
+from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
 from app.services import call_service
 from app.services.presence_service import PresenceService
 from app.services.livekit_service import LiveKitService
@@ -27,6 +27,21 @@ async def reject_call(call_id: UUID = Path(description="UUID of the ringing call
 @router.post("/{call_id}/cancel", response_model=CallStateResponse, summary="Cancel Outgoing Call", description="Allows the caller who created a ringing call to cancel it. The backend verifies caller ownership, transitions the call to cancelled, and releases only that call's matching host reservation.", responses={200:{"description":"Call cancelled."},401:{"description":"Authentication required."},403:{"description":"The authenticated user did not create this call."},404:{"description":"Call not found."},409:{"description":"Call is no longer ringing."}})
 async def cancel_call(call_id: UUID = Path(description="UUID of the outgoing call to cancel."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service)):
     return await call_service.cancel_call(db, current_user, call_id, presence)
+
+@router.post(
+    "/{call_id}/end",
+    response_model=EndCallResponse,
+    summary="End an Accepted Call",
+    description="Ends an accepted call for its authenticated caller or assigned host. Duration is calculated from the trusted connected_at timestamp; an accepted call that never connected ends with zero duration. Callers and hosts may use only user_ended. Ringing calls must use the caller cancel or host reject endpoint. Cleanup and call_ended notifications are persisted before external operations and retried by the background workers.",
+    responses={200:{"description":"Call ended, or the existing end result returned idempotently."},401:{"description":"Authentication required."},403:{"description":"Authenticated user is not a participant or requested a system-only reason."},404:{"description":"Call not found."},409:{"description":"Call is ringing, initiated, rejected, cancelled, failed, or otherwise not accepted."},422:{"description":"Invalid request body or reason."}},
+)
+async def end_call(
+    call_id: str = Path(description="UUID of the accepted call to end.", json_schema_extra={"format": "uuid"}),
+    payload: EndCallRequest = EndCallRequest(),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await call_service.end_call(db, call_id, current_user, payload.reason)
 
 @router.post(
     "/{call_id}/token",
