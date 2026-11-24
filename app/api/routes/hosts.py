@@ -1,13 +1,13 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_user
+from app.core.dependencies import get_current_user, get_presence_service
 from app.models.host import Host
 from app.models.user import User
 from app.schemas.host import (
@@ -16,7 +16,10 @@ from app.schemas.host import (
     HostAvailabilityUpdate,
     HostResponse,
     HostPublicResponse,
+    AvailableHostItem,
 )
+from app.services.host_availability_service import list_available_hosts
+from app.services.presence_service import PresenceService
 
 
 router = APIRouter(
@@ -187,10 +190,10 @@ def update_my_host(
 # =========================================================
 
 @router.patch(
-    "/me/availability",
+    "/me/activation",
     response_model=HostResponse,
-    summary="Set Host Online Status",
-    description="Updates the host profile's database active flag. This legacy profile setting is separate from Redis presence and the accepting-calls preference exposed by Host Presence APIs. The codebase also registers a PATCH operation at this exact path in the Host Presence router; OpenAPI can show only one operation for a method/path, so the conflicting registrations must be reconciled by the API maintainers.",
+    summary="Set Host Profile Activation",
+    description="Updates the host profile's PostgreSQL active flag. This profile-level approval/activation is separate from Redis WebSocket presence and the accepting-calls preference managed at PATCH /api/v1/hosts/me/availability.",
     responses={200:{"description":"Host status updated."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},422:{"description":"Cannot activate a host without an enabled media type."}},
 )
 def update_host_availability(
@@ -235,12 +238,27 @@ def update_host_availability(
 
 @router.get(
     "/available",
-    response_model=list[HostPublicResponse],
-    summary="List Active Host Profiles",
-    description="Lists host profiles whose database `is_active` flag is true, with optional media filters and stable sorting/pagination. This endpoint does not query Redis and therefore does not guarantee the host is currently connected or accepting calls.",
-    responses={200:{"description":"Matching public host profiles."},422:{"description":"Invalid filter, ordering, or pagination parameter."}},
+    response_model=list[AvailableHostItem],
+    summary="List Currently Available Hosts",
+    description="Returns active host profiles whose current Redis presence is connected and accepting calls with no active reservation or call. PostgreSQL `hosts.is_active` provides profile activation, while Redis provides WebSocket presence, `accepting_calls`, and busy state. Missing, expired, offline, opted-out, away, and busy presence is excluded. The response remains a list; post-filter pagination totals are returned in `X-Total-Count`, `X-Total-Pages`, `X-Page`, `X-Limit`, `X-Has-Next`, and `X-Has-Previous` headers. Results are a point-in-time snapshot; GET does not reserve a host. Start Call performs a separate atomic Redis reservation and may return 409 if availability changed.",
+    responses={
+        200: {
+            "description": "Array of available host profiles with pagination metadata headers.",
+            "headers": {
+                "X-Total-Count": {"description": "Number of Redis-verified available hosts after filters.", "schema": {"type": "integer"}},
+                "X-Total-Pages": {"description": "Total pages at the requested limit; zero when no hosts are available.", "schema": {"type": "integer"}},
+                "X-Page": {"description": "One-based page derived from offset and limit.", "schema": {"type": "integer"}},
+                "X-Limit": {"description": "Requested page size.", "schema": {"type": "integer"}},
+                "X-Has-Next": {"description": "Whether another available-host page follows.", "schema": {"type": "boolean"}},
+                "X-Has-Previous": {"description": "Whether an earlier page exists.", "schema": {"type": "boolean"}},
+            },
+        },
+        422:{"description":"Invalid filter, ordering, or pagination parameter."},
+        503:{"description":"Redis availability could not be verified."},
+    },
 )
-def get_available_hosts(
+async def get_available_hosts(
+    response: Response,
     audio_enabled: bool | None = Query(default=None, description="Filter by audio support when true or false; omit to include either."),
     video_enabled: bool | None = Query(default=None, description="Filter by video support when true or false; omit to include either."),
     sort_by: Literal["created_at", "display_name"] = Query(default="created_at", description="Field used to sort results."),
@@ -248,46 +266,26 @@ def get_available_hosts(
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of profiles to return (1–100)."),
     offset: int = Query(default=0, ge=0, description="Number of matching profiles to skip."),
     db: Session = Depends(get_db),
+    presence: PresenceService = Depends(get_presence_service),
 ):
-    """List online Hosts with filtering, sorting and pagination."""
-
-    query = select(Host).where(
-        Host.is_active.is_(True)
+    """List hosts only when PostgreSQL and current Redis presence both allow calls."""
+    result = await list_available_hosts(
+        db,
+        presence,
+        audio_enabled=audio_enabled,
+        video_enabled=video_enabled,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
     )
-
-    # Optional media filters
-    if audio_enabled is not None:
-        query = query.where(
-            Host.audio_enabled == audio_enabled
-        )
-
-    if video_enabled is not None:
-        query = query.where(
-            Host.video_enabled == video_enabled
-        )
-
-    # Allowlisted sorting fields
-    sort_columns = {
-        "created_at": Host.created_at,
-        "display_name": Host.display_name,
-    }
-
-    sort_column = sort_columns[sort_by]
-
-    if order == "asc":
-        query = query.order_by(
-            sort_column.asc(),
-            Host.id.asc(),
-        )
-    else:
-        query = query.order_by(
-            sort_column.desc(),
-            Host.id.asc(),
-        )
-
-    query = query.offset(offset).limit(limit)
-
-    return db.scalars(query).all()
+    response.headers["X-Total-Count"] = str(result["pagination"]["total"])
+    response.headers["X-Total-Pages"] = str(result["pagination"]["total_pages"])
+    response.headers["X-Page"] = str(result["pagination"]["page"])
+    response.headers["X-Limit"] = str(limit)
+    response.headers["X-Has-Next"] = str(result["pagination"]["has_next"]).lower()
+    response.headers["X-Has-Previous"] = str(result["pagination"]["has_previous"]).lower()
+    return result["items"]
 
 
 # =========================================================

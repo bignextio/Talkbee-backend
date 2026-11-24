@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.host_presence import HostPresenceData
 
 
 class HostCreate(BaseModel):
@@ -70,3 +71,15 @@ class HostPublicResponse(BaseModel):
     audio_coins_per_minute: int | None
     video_coins_per_minute: int | None
     is_active: bool
+
+
+class AvailableHostItem(HostPublicResponse):
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{
+        "id": "11111111-1111-4111-8111-111111111111",
+        "display_name": "Rahul", "profile_picture": "https://example.com/rahul.jpg",
+        "audio_enabled": True, "video_enabled": True,
+        "audio_coins_per_minute": 10, "video_coins_per_minute": 20,
+        "is_active": True,
+        "presence": {"status": "available", "accepting_calls": True, "current_call_id": None},
+    }]})
+    presence: HostPresenceData = Field(description="Current verified Redis-backed host presence.")

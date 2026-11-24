@@ -54,6 +54,11 @@ local call_id = ARGV[9]
 local connection_prefix = ARGV[10]
 local removed = 0
 
+-- Availability reads must not create Redis records for offline hosts.
+if operation == 'availability_read' and redis.call('EXISTS', base) == 0 then
+    return {0, 'offline', '0', '', 0, 0}
+end
+
 redis.call('HSETNX', base, 'host_id', host_id)
 redis.call('HSETNX', base, 'accepting_calls', '0')
 redis.call('HSETNX', base, 'away', '0')
@@ -140,7 +145,7 @@ elseif operation == 'release_busy' then
     else
         redis.call('HDEL', base, 'current_call_id')
     end
-elseif operation ~= 'refresh' then
+elseif operation ~= 'refresh' and operation ~= 'availability_read' then
     return redis.error_reply('unknown presence operation')
 end
 
@@ -379,6 +384,51 @@ class PresenceService:
         """Return current status after atomically removing expired connections."""
         result = await self._operate("refresh", host_id, user_id=user_id)
         return self._public_presence(result)
+
+    async def get_available_host_ids(self, host_ids: list[UUID]) -> set[UUID]:
+        """Refresh presence for many candidates in one Redis pipeline.
+
+        The existing Lua operation prunes expired connection keys and derives
+        status from live connections, accepting_calls, away, reservation and
+        current_call_id. Pipeline execution keeps Redis network round trips
+        bounded per candidate batch rather than per host.
+        """
+        unique_ids = list(dict.fromkeys(host_ids))
+        if not unique_ids:
+            return set()
+        try:
+            pipeline = self.redis.pipeline(transaction=False)
+            for host_id in unique_ids:
+                base, connections, reservation = self._keys(host_id)
+                unused_connection_key = f"{CONNECTION_KEY_PREFIX}_unused"
+                args = [
+                    "availability_read", str(host_id), "", "", self.ttl_seconds,
+                    "0", datetime.now(timezone.utc).isoformat(),
+                    self.reservation_ttl_seconds, "", CONNECTION_KEY_PREFIX,
+                ]
+                pipeline.eval(
+                    _PRESENCE_SCRIPT, 4, base, connections,
+                    unused_connection_key, reservation, *args,
+                )
+            results = await pipeline.execute()
+        except RedisError as exc:
+            raise PresenceStorageUnavailable(
+                "Presence storage is temporarily unavailable"
+            ) from exc
+
+        available: set[UUID] = set()
+        for host_id, result in zip(unique_ids, results, strict=True):
+            # This project calls the fully eligible online state "available";
+            # "online" means connected but not accepting calls.
+            if (
+                int(result[0]) == 1
+                and str(result[1]) == "available"
+                and str(result[2]) == "1"
+                and not str(result[3])
+                and int(result[4]) > 0
+            ):
+                available.add(host_id)
+        return available
 
     async def set_host_availability(
         self,
