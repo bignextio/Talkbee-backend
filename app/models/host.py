@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
     func,
@@ -33,6 +34,8 @@ class Host(Base):
             "NOT is_active OR audio_enabled OR video_enabled",
             name="ck_hosts_active_requires_media",
         ),
+        CheckConstraint("audio_coins_per_minute IS NULL OR audio_coins_per_minute > 0", name="ck_hosts_audio_rate_positive"),
+        CheckConstraint("video_coins_per_minute IS NULL OR video_coins_per_minute > 0", name="ck_hosts_video_rate_positive"),
         Index("ix_hosts_is_active", "is_active"),
     )
 
@@ -72,6 +75,9 @@ class Host(Base):
         default=False,
         server_default=text("false"),
     )
+
+    audio_coins_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    video_coins_per_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     is_active: Mapped[bool] = mapped_column(
         Boolean,

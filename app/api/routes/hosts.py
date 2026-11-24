@@ -58,6 +58,8 @@ def create_host(
         profile_picture=host_data.profile_picture,
         audio_enabled=host_data.audio_enabled,
         video_enabled=host_data.video_enabled,
+        audio_coins_per_minute=host_data.audio_coins_per_minute,
+        video_coins_per_minute=host_data.video_coins_per_minute,
         is_active=False,
     )
 

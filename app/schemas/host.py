@@ -13,6 +13,8 @@ class HostCreate(BaseModel):
     profile_picture: str | None = Field(default=None, max_length=1000)
     audio_enabled: bool = True
     video_enabled: bool = False
+    audio_coins_per_minute: int | None = Field(default=None, gt=0)
+    video_coins_per_minute: int | None = Field(default=None, gt=0)
 
 
 class HostUpdate(BaseModel):
@@ -24,6 +26,8 @@ class HostUpdate(BaseModel):
     profile_picture: str | None = Field(default=None, max_length=1000)
     audio_enabled: bool | None = None
     video_enabled: bool | None = None
+    audio_coins_per_minute: int | None = Field(default=None, gt=0)
+    video_coins_per_minute: int | None = Field(default=None, gt=0)
 
 
 class HostAvailabilityUpdate(BaseModel):
@@ -45,6 +49,8 @@ class HostResponse(BaseModel):
     profile_picture: str | None
     audio_enabled: bool
     video_enabled: bool
+    audio_coins_per_minute: int | None
+    video_coins_per_minute: int | None
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -60,4 +66,6 @@ class HostPublicResponse(BaseModel):
     profile_picture: str | None
     audio_enabled: bool
     video_enabled: bool
+    audio_coins_per_minute: int | None
+    video_coins_per_minute: int | None
     is_active: bool
