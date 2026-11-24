@@ -65,6 +65,9 @@ def test_room_name_constraint_and_required_indexes_are_named():
         "ix_calls_host_id",
         "ix_calls_status",
         "ix_calls_created_at",
+        "ix_calls_caller_created",
+        "ix_calls_host_created",
+        "ix_calls_status_created",
     }
 
 

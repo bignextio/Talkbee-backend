@@ -60,6 +60,9 @@ class Call(Base):
         Index("ix_calls_host_id", "host_id"),
         Index("ix_calls_status", "status"),
         Index("ix_calls_created_at", "created_at"),
+        Index("ix_calls_caller_created", "caller_id", "created_at"),
+        Index("ix_calls_host_created", "host_id", "created_at"),
+        Index("ix_calls_status_created", "status", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
