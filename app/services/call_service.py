@@ -1,0 +1,215 @@
+"""Call creation and host incoming-call lifecycle operations."""
+import asyncio
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.core.config import settings
+from app.models.call import Call
+from app.models.host import Host
+from app.models.outbox_event import OutboxEvent
+from app.models.user import User
+from app.models.wallet import Wallet
+from app.schemas.call import CallType, RejectCallRequest, StartCallRequest
+from app.services.presence_service import PresenceConflict, PresenceService
+
+ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
+
+def _prepare_call(db: Session, caller: User, payload: StartCallRequest) -> Call:
+    try:
+        db.begin()
+        db.execute(select(User).where(User.id == caller.id).with_for_update()).scalar_one()
+        host = db.execute(select(Host).where(Host.id == payload.host_id).with_for_update()).scalar_one_or_none()
+        if not caller.is_active:
+            raise HTTPException(401, "Caller account is inactive")
+        if host is None:
+            raise HTTPException(404, "Host not found")
+        host_user = db.get(User, host.user_id)
+        if host.user_id == caller.id:
+            raise HTTPException(400, "You cannot call your own host profile")
+        if not host_user or not host_user.is_active:
+            raise HTTPException(400, "Host account is inactive")
+        if not host.is_active:
+            raise HTTPException(400, "Hosting is disabled")
+        enabled = host.audio_enabled if payload.call_type == CallType.AUDIO else host.video_enabled
+        rate = host.audio_coins_per_minute if payload.call_type == CallType.AUDIO else host.video_coins_per_minute
+        if not enabled:
+            raise HTTPException(400, f"Host does not support {payload.call_type.value}")
+        if rate is None or rate <= 0:
+            raise HTTPException(400, "Host rate is not configured")
+        wallet = db.execute(select(Wallet).where(Wallet.user_id == caller.id).with_for_update()).scalar_one_or_none()
+        minimum = rate * settings.CALL_MINIMUM_INITIAL_BALANCE_MINUTES
+        if wallet is None or wallet.coin_balance < minimum:
+            raise HTTPException(400, "Insufficient coin balance")
+        conflict = db.scalar(select(Call.id).where(Call.status.in_(ACTIVE), ((Call.caller_id == caller.id) | (Call.host_id == host.id))).limit(1))
+        if conflict:
+            raise HTTPException(409, "Caller or host already has an active call")
+        now = datetime.now(timezone.utc)
+        call_id = uuid.uuid4()
+        call = Call(id=call_id, caller_id=caller.id, host_id=host.id, room_name=f"talkbee_{call_id}", call_type=payload.call_type.value, status="initiated", coins_per_minute=rate, expires_at=now + timedelta(seconds=settings.CALL_RING_TIMEOUT_SECONDS))
+        db.add(call)
+        db.commit()
+        db.refresh(call)
+        return call
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Caller or host already has an active call") from exc
+    except Exception:
+        db.rollback()
+        raise
+
+def _ring_call(db: Session, call_id: uuid.UUID, caller: User) -> Call:
+    try:
+        call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one()
+        if call.status != "initiated":
+            raise HTTPException(409, "Call could not be started")
+        call.status = "ringing"
+        host = db.get(Host, call.host_id)
+        payload = {
+            "call_id": str(call.id), "caller_id": str(caller.id),
+            "caller_name": caller.name, "caller_profile_image": caller.profile_picture,
+            "call_type": call.call_type, "coins_per_minute": call.coins_per_minute,
+            "status": "ringing", "created_at": call.created_at.isoformat(),
+            "expires_at": call.expires_at.isoformat(), "host_id": str(host.id),
+        }
+        db.add(OutboxEvent(event_type="incoming_call", aggregate_id=call.id, payload=payload))
+        db.commit()
+        db.refresh(call)
+        return call
+    except Exception:
+        db.rollback()
+        raise
+
+async def start_call(db: Session, caller: User, payload: StartCallRequest, presence: PresenceService):
+    call = await run_in_threadpool(_prepare_call, db, caller, payload)
+    try:
+        await presence.reserve_host(db, call.host_id, call.id)
+    except PresenceConflict as exc:
+        await run_in_threadpool(_fail_call, db, call.id, "host_unavailable")
+        raise HTTPException(409, "Host is currently unavailable") from exc
+    except Exception as exc:
+        await run_in_threadpool(_fail_call, db, call.id, "reservation_failed")
+        raise HTTPException(503, "Host availability is temporarily unavailable") from exc
+    try:
+        call = await run_in_threadpool(_ring_call, db, call.id, caller)
+    except Exception as exc:
+        await run_in_threadpool(_fail_call, db, call.id, "notification_queue_failed")
+        try:
+            await presence.release_host_reservation(db, call.host_id, call.id)
+        except Exception:
+            pass
+        raise HTTPException(500, "Call could not be started") from exc
+    return {"success": True, "message": "Call initiated successfully", "data": {
+        "call_id": call.id, "room_name": call.room_name, "host_id": call.host_id,
+        "call_type": call.call_type, "status": call.status,
+        "coins_per_minute": call.coins_per_minute, "created_at": call.created_at,
+    }}
+
+def _fail_call(db: Session, call_id: uuid.UUID, reason: str):
+    call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one_or_none()
+    if call and call.status == "initiated":
+        call.status = "failed"
+        call.failure_reason = reason
+        db.commit()
+
+def _host_for_user(db: Session, user_id: uuid.UUID) -> Host:
+    host = db.scalar(select(Host).where(Host.user_id == user_id))
+    if not host:
+        raise HTTPException(404, "Host profile not found")
+    if not host.is_active:
+        raise HTTPException(400, "Host account is inactive")
+    return host
+
+def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, action: str, reason: str | None = None):
+    try:
+        host = _host_for_user(db, user_id)
+        call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one_or_none()
+        if call is None:
+            raise HTTPException(404, "Call not found")
+        if call.host_id != host.id:
+            raise HTTPException(403, "You are not assigned to this call")
+        now = datetime.now(timezone.utc)
+        if call.status != "ringing":
+            raise HTTPException(409, "Call is no longer ringing")
+        if call.expires_at and call.expires_at <= now:
+            raise HTTPException(409, "Call has expired")
+        call.status = "accepted" if action == "accept" else "rejected"
+        if action == "accept":
+            call.answered_at = now
+        else:
+            call.rejected_at = now
+            call.failure_reason = reason or "host_rejected"
+        event_kind = "call_accepted" if action == "accept" else "call_rejected"
+        db.add(OutboxEvent(event_type=event_kind, aggregate_id=call.id, payload={"target_id": str(call.caller_id), "target_type": "caller", "host_id": str(call.host_id), "call_id": str(call.id), "status": call.status, **({"reason": call.failure_reason} if action == "reject" else {})}))
+        db.commit()
+        return call.id, call.host_id, call.caller_id, call.status, call.call_type, call.room_name
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+async def accept_call(db: Session, user: User, call_id: uuid.UUID, presence: PresenceService):
+    result = await run_in_threadpool(_transition_host_call, db, user.id, call_id, "accept")
+    _, host_id, _, _, _, _ = result
+    try:
+        await presence.mark_host_busy(db, host_id, call_id)
+    except Exception:
+        # PostgreSQL is authoritative; timeout/reconciliation can repair Redis.
+        pass
+    return {"success": True, "message": "Call accepted successfully", "data": {"call_id": result[0], "status": result[3], "call_type": result[4], "room_name": result[5]}}
+
+async def reject_call(db: Session, user: User, call_id: uuid.UUID, reason: str, presence: PresenceService):
+    result = await run_in_threadpool(_transition_host_call, db, user.id, call_id, "reject", reason)
+    try:
+        await presence.release_host_reservation(db, result[1], call_id)
+    except Exception:
+        pass
+    return {"success": True, "message": "Call rejected successfully", "data": {"call_id": result[0], "status": result[3]}}
+
+def _incoming_calls(db: Session, user_id: uuid.UUID):
+    host = _host_for_user(db, user_id)
+    now = datetime.now(timezone.utc)
+    rows = db.execute(select(Call, User).join(User, User.id == Call.caller_id).where(Call.host_id == host.id, Call.status == "ringing", Call.expires_at > now).order_by(Call.created_at).limit(100)).all()
+    return [{"call_id": c.id, "caller_id": u.id, "caller_name": u.name, "caller_profile_image": u.profile_picture, "call_type": c.call_type, "coins_per_minute": c.coins_per_minute, "status": c.status, "created_at": c.created_at, "expires_at": c.expires_at} for c, u in rows]
+
+async def get_incoming_calls(db: Session, user: User):
+    return {"success": True, "message": "Incoming calls retrieved successfully", "data": await run_in_threadpool(_incoming_calls, db, user.id)}
+
+def _cancel_call(db: Session, caller_id: uuid.UUID, call_id: uuid.UUID):
+    try:
+        call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one_or_none()
+        if call is None:
+            raise HTTPException(404, "Call not found")
+        if call.caller_id != caller_id:
+            raise HTTPException(403, "You are not assigned to this call")
+        if call.status != "ringing":
+            raise HTTPException(409, "Call is no longer ringing")
+        call.status = "cancelled"
+        db.add(OutboxEvent(event_type="call_cancelled", aggregate_id=call.id, payload={"host_id": str(call.host_id), "call_id": str(call.id), "status": "cancelled"}))
+        result = call.host_id
+        db.commit()
+        return result
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+async def cancel_call(db: Session, user: User, call_id: uuid.UUID, presence: PresenceService):
+    host_id = await run_in_threadpool(_cancel_call, db, user.id, call_id)
+    try:
+        await presence.release_host_reservation(db, host_id, call_id)
+    except Exception:
+        pass
+    return {"success": True, "message": "Call cancelled successfully", "data": {"call_id": call_id, "status": "cancelled"}}

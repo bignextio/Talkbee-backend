@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     HOST_PRESENCE_RECONNECT_GRACE_SECONDS: int = Field(default=10, ge=0)
     HOST_PRESENCE_RESERVATION_TTL_SECONDS: int = Field(default=60, ge=1)
     HOST_PRESENCE_WS_TICKET_TTL_SECONDS: int = Field(default=60, ge=1)
+    CALL_RING_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
+    CALL_MINIMUM_INITIAL_BALANCE_MINUTES: int = Field(default=1, ge=1)
 
     model_config = SettingsConfigDict(
         env_file=".env",
