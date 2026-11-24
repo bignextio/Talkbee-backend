@@ -11,6 +11,7 @@ from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Path,
     Query,
     WebSocket,
     WebSocketDisconnect,
@@ -142,6 +143,9 @@ def _raise_presence_http_error(exc: Exception) -> None:
     "/api/v1/hosts/me/presence/ws-ticket",
     response_model=HostWebSocketTicketResponse,
     status_code=status.HTTP_201_CREATED,
+    summary="Create Host WebSocket Ticket",
+    description="Issues a short-lived, single-use ticket for the active host account. Pass it as the `ticket` query parameter when opening `/api/v1/ws/host`; do not put a long-lived JWT in the WebSocket URL.",
+    responses={201:{"description":"Single-use WebSocket ticket created."},401:{"description":"Authentication required."},403:{"description":"Host account is inactive."},404:{"description":"Host profile not found."},503:{"description":"Redis presence service is unavailable."}},
 )
 async def create_host_websocket_ticket(
     current_user: User = Depends(get_current_user),
@@ -165,6 +169,9 @@ async def create_host_websocket_ticket(
 @router.get(
     "/api/v1/hosts/me/presence",
     response_model=HostPresenceResponse,
+    summary="Get My Host Presence",
+    description="Returns the authenticated active host's Redis presence state. `status` reflects connection/busy state; `accepting_calls` is the host's separate preference for receiving new calls.",
+    responses={200:{"description":"Current host presence returned."},401:{"description":"Authentication required."},403:{"description":"Host account is inactive."},404:{"description":"Host profile not found."},503:{"description":"Redis presence service is unavailable."}},
 )
 async def get_my_host_presence(
     current_user: User = Depends(get_current_user),
@@ -183,6 +190,10 @@ async def get_my_host_presence(
 @router.patch(
     "/api/v1/hosts/me/availability",
     response_model=HostAvailabilityResponse,
+    tags=["Host Presence"],
+    summary="Set Host Accepting-Calls Preference",
+    description="Sets whether the authenticated active host wants to receive new calls. This Redis preference is distinct from the host profile's database active flag; Redis requires a live WebSocket connection before availability can be enabled.",
+    responses={200:{"description":"Accepting-calls preference updated."},401:{"description":"Authentication required."},403:{"description":"Host account is inactive."},404:{"description":"Host profile not found."},409:{"description":"Availability cannot be changed in the current busy state."},503:{"description":"Redis presence service is unavailable."}},
 )
 async def set_my_host_availability(
     request: HostAvailabilityRequest,
@@ -242,7 +253,7 @@ async def _next_websocket_activity(
 @router.websocket("/api/v1/ws/host")
 async def host_presence_websocket(
     websocket: WebSocket,
-    ticket: Annotated[str, Query(min_length=32, max_length=128)],
+    ticket: Annotated[str, Query(min_length=32, max_length=128, description="Short-lived, single-use ticket returned by POST /api/v1/hosts/me/presence/ws-ticket.")],
 ) -> None:
     """Authenticate once with a ticket and maintain this device's presence."""
     presence: PresenceService | None = getattr(

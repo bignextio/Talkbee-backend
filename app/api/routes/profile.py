@@ -8,7 +8,12 @@ from app.schemas.profile import ProfileResponse
 router = APIRouter(prefix="/api/v1", tags=["Profile"])
 
 
-@router.get("/profile", response_model=ProfileResponse)
+@router.get(
+    "/profile", response_model=ProfileResponse,
+    summary="Get User Profile",
+    description="Returns the basic profile for the account identified by the Bearer access token, including nullable name and image fields. The endpoint checks that the account is active.",
+    responses={200:{"description":"Profile returned."},401:{"description":"Missing or invalid Bearer access token."},403:{"description":"Account is inactive."},404:{"description":"No user matches the valid token subject."}},
+)
 def get_profile(
     current_user: User | None = Depends(get_authenticated_user),
 ) -> ProfileResponse:

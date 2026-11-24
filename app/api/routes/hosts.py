@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -34,6 +34,9 @@ router = APIRouter(
     "/me",
     response_model=HostResponse,
     status_code=status.HTTP_201_CREATED,
+    summary="Create My Host Profile",
+    description="Creates one host profile for the authenticated user. New profiles begin offline; set host presence separately before receiving calls. Optional audio and video coin rates are per minute.",
+    responses={201:{"description":"Host profile created."},401:{"description":"Authentication required."},409:{"description":"A host profile already exists or a database constraint was violated."},422:{"description":"Request validation failed."}},
 )
 def create_host(
     host_data: HostCreate,
@@ -86,6 +89,9 @@ def create_host(
 @router.get(
     "/me",
     response_model=HostResponse,
+    summary="Get My Host Profile",
+    description="Returns the host profile owned by the authenticated user, including media settings, configured per-minute rates, and database-managed active status.",
+    responses={200:{"description":"Host profile returned."},401:{"description":"Authentication required."},404:{"description":"No host profile exists for this account."}},
 )
 def get_my_host(
     current_user: User = Depends(get_current_user),
@@ -114,6 +120,9 @@ def get_my_host(
 @router.patch(
     "/me",
     response_model=HostResponse,
+    summary="Update My Host Profile",
+    description="Updates only supplied profile, media, and rate fields for the authenticated host. An active host must retain at least one enabled media type; rate fields, when supplied, must be positive.",
+    responses={200:{"description":"Host profile updated."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},422:{"description":"A field is invalid or the active host would have no enabled media type."}},
 )
 def update_my_host(
     host_data: HostUpdate,
@@ -180,6 +189,9 @@ def update_my_host(
 @router.patch(
     "/me/availability",
     response_model=HostResponse,
+    summary="Set Host Online Status",
+    description="Updates the host profile's database active flag. This legacy profile setting is separate from Redis presence and the accepting-calls preference exposed by Host Presence APIs. The codebase also registers a PATCH operation at this exact path in the Host Presence router; OpenAPI can show only one operation for a method/path, so the conflicting registrations must be reconciled by the API maintainers.",
+    responses={200:{"description":"Host status updated."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},422:{"description":"Cannot activate a host without an enabled media type."}},
 )
 def update_host_availability(
     availability: HostAvailabilityUpdate,
@@ -224,14 +236,17 @@ def update_host_availability(
 @router.get(
     "/available",
     response_model=list[HostPublicResponse],
+    summary="List Active Host Profiles",
+    description="Lists host profiles whose database `is_active` flag is true, with optional media filters and stable sorting/pagination. This endpoint does not query Redis and therefore does not guarantee the host is currently connected or accepting calls.",
+    responses={200:{"description":"Matching public host profiles."},422:{"description":"Invalid filter, ordering, or pagination parameter."}},
 )
 def get_available_hosts(
-    audio_enabled: bool | None = None,
-    video_enabled: bool | None = None,
-    sort_by: Literal["created_at", "display_name"] = "created_at",
-    order: Literal["asc", "desc"] = "desc",
-    limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    audio_enabled: bool | None = Query(default=None, description="Filter by audio support when true or false; omit to include either."),
+    video_enabled: bool | None = Query(default=None, description="Filter by video support when true or false; omit to include either."),
+    sort_by: Literal["created_at", "display_name"] = Query(default="created_at", description="Field used to sort results."),
+    order: Literal["asc", "desc"] = Query(default="desc", description="Sort direction."),
+    limit: int = Query(default=20, ge=1, le=100, description="Maximum number of profiles to return (1–100)."),
+    offset: int = Query(default=0, ge=0, description="Number of matching profiles to skip."),
     db: Session = Depends(get_db),
 ):
     """List online Hosts with filtering, sorting and pagination."""
@@ -283,9 +298,12 @@ def get_available_hosts(
 @router.get(
     "/{host_id}",
     response_model=HostPublicResponse,
+    summary="Get Public Host Profile",
+    description="Returns public profile and media/rate fields for the specified host profile. This route is public and does not expose the owning user UUID.",
+    responses={200:{"description":"Public host profile returned."},404:{"description":"Host profile not found."},422:{"description":"Host ID is not a UUID."}},
 )
 def get_host_by_id(
-    host_id: UUID,
+    host_id: UUID = Path(description="UUID of the host profile to retrieve."),
     db: Session = Depends(get_db),
 ):
     """Retrieve public details for a Host by its ID."""

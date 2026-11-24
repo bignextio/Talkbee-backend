@@ -23,10 +23,15 @@ from app.schemas.support_ticket import (
 router = APIRouter(prefix="/api/v1/support/tickets", tags=["Support"])
 
 
-@router.get("", response_model=SupportTicketListResponse)
+@router.get(
+    "", response_model=SupportTicketListResponse,
+    summary="List My Support Tickets",
+    description="Returns only support tickets owned by the authenticated active user, newest first. Results use page-based pagination. Authentication uses a Bearer access token.",
+    responses={200:{"description":"Ticket page and pagination metadata returned."},401:{"description":"Authentication required."},403:{"description":"Account is inactive."},404:{"description":"User associated with the token was not found."},500:{"description":"Tickets could not be retrieved."}},
+)
 def list_support_tickets(
-    page: int = Query(default=1, ge=1),
-    limit: int = Query(default=20, ge=1, le=100),
+    page: int = Query(default=1, ge=1, description="One-based result page."),
+    limit: int = Query(default=20, ge=1, le=100, description="Number of tickets per page (1–100)."),
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_authenticated_user),
 ) -> SupportTicketListResponse:
@@ -91,6 +96,9 @@ def list_support_tickets(
     "",
     response_model=SupportTicketResponse,
     status_code=status.HTTP_201_CREATED,
+    summary="Create Support Ticket",
+    description="Creates a support ticket for the authenticated active user. The subject must be a supported ticket subject; the message is trimmed and must contain 1–10,000 non-whitespace characters.",
+    responses={201:{"description":"Ticket created."},401:{"description":"Authentication required."},403:{"description":"Account is inactive."},404:{"description":"User associated with the token was not found."},422:{"description":"Subject or message validation failed."},500:{"description":"Ticket could not be created."}},
 )
 def create_support_ticket(
     request: SupportTicketCreate,
