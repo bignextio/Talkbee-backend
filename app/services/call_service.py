@@ -2,6 +2,7 @@
 import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
+import jwt
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from app.models.user import User
 from app.models.wallet import Wallet
 from app.schemas.call import CallType, RejectCallRequest, StartCallRequest
 from app.services.presence_service import PresenceConflict, PresenceService
+from app.services.livekit_service import LiveKitService
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -213,3 +215,68 @@ async def cancel_call(db: Session, user: User, call_id: uuid.UUID, presence: Pre
     except Exception:
         pass
     return {"success": True, "message": "Call cancelled successfully", "data": {"call_id": call_id, "status": "cancelled"}}
+
+def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
+    call = db.get(Call, call_id)
+    if call is None:
+        raise HTTPException(404, "Call not found")
+    role = None
+    if call.caller_id == user.id:
+        role = "caller"
+    else:
+        host = db.get(Host, call.host_id)
+        if host is not None and host.user_id == user.id:
+            role = "host"
+    if role is None:
+        raise HTTPException(403, "You are not a participant in this call")
+    if call.status != "accepted":
+        raise HTTPException(409, "Call is not accepted or is no longer available")
+    if call.call_type not in {"audio", "video"}:
+        raise HTTPException(422, "Call has an invalid media type")
+    try:
+        room_name = LiveKitService._validate_room_name(call.room_name)
+    except ValueError as exc:
+        raise HTTPException(422, "Call has an invalid room name") from exc
+    return {
+        "call_id": call.id,
+        "room_name": room_name,
+        "call_type": call.call_type,
+        "role": role,
+        "identity": user.id,
+        "participant_name": user.name or str(user.id),
+    }
+
+async def generate_participant_token(db: Session, call_id: uuid.UUID, user: User, livekit: LiveKitService):
+    details = await run_in_threadpool(_participant_for_call, db, call_id, user)
+    ttl = settings.LIVEKIT_PARTICIPANT_TOKEN_TTL_SECONDS
+    try:
+        token = await run_in_threadpool(
+            livekit.generate_participant_token,
+            details["room_name"], str(details["identity"]),
+            details["participant_name"], details["call_type"], ttl,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, "Call room or participant information is invalid") from exc
+    except Exception as exc:
+        # Do not expose SDK or signing details to API consumers.
+        raise HTTPException(503, "LiveKit token service is unavailable") from exc
+    # LiveKit SDK v2 emits integer exp claims. Read the expiry from the freshly
+    # signed token so the API timestamp matches the actual JWT lifetime.
+    try:
+        claims = jwt.decode(token, options={"verify_signature": False, "verify_exp": False})
+        expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
+    except Exception as exc:
+        raise HTTPException(503, "LiveKit token service is unavailable") from exc
+    return {
+        "success": True,
+        "message": "LiveKit token generated successfully",
+        "data": {
+            "call_id": details["call_id"],
+            "room_name": details["room_name"],
+            "call_type": details["call_type"],
+            "livekit_url": settings.LIVEKIT_URL,
+            "participant": {"identity": details["identity"], "role": details["role"]},
+            "token": token,
+            "expires_at": expires_at,
+        },
+    }

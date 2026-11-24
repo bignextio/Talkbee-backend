@@ -57,6 +57,35 @@ def test_token_can_disable_publishing(service):
 
 
 @pytest.mark.parametrize(
+    ("call_type", "sources"),
+    [("audio", ["MICROPHONE"]), ("video", ["MICROPHONE", "CAMERA"])],
+)
+def test_call_token_has_restricted_media_grants(service, call_type, sources):
+    token = service.generate_participant_token(
+        ROOM, USER_ID, "Alice", call_type, ttl_seconds=600
+    )
+    claims = jwt.decode(
+        token, API_SECRET, algorithms=["HS256"], issuer=API_KEY,
+        options={"verify_aud": False},
+    )
+    grants = claims["video"]
+    assert claims["sub"] == USER_ID
+    assert grants["room"] == ROOM
+    assert grants["roomJoin"] is True
+    assert grants["canPublish"] is True
+    assert grants["canSubscribe"] is True
+    assert grants["canPublishData"] is False
+    assert grants["canPublishSources"] == sources
+    assert not grants.get("roomAdmin", False)
+    assert claims["exp"] - claims["nbf"] == 600
+
+
+def test_call_token_rejects_unsupported_media_type(service):
+    with pytest.raises(ValueError, match="call_type"):
+        service.generate_participant_token(ROOM, USER_ID, "Alice", "screen", 600)
+
+
+@pytest.mark.parametrize(
     ("room_name", "user_id"),
     [(" ", USER_ID), (ROOM, "not-a-uuid")],
 )

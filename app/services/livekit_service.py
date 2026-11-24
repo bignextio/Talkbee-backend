@@ -40,6 +40,26 @@ class LiveKitService:
             raise ValueError("room_name must be at most 255 characters")
         return room_name.strip()
 
+    @staticmethod
+    def _sign_participant_token(
+        identity: str,
+        participant_name: str,
+        ttl: timedelta,
+        grants: api.VideoGrants,
+    ) -> str:
+        """Sign grants with the one configured LiveKit credential pair."""
+        return (
+            api.AccessToken(
+                api_key=settings.LIVEKIT_API_KEY,
+                api_secret=settings.LIVEKIT_API_SECRET,
+            )
+            .with_identity(identity)
+            .with_name(participant_name)
+            .with_ttl(ttl)
+            .with_grants(grants)
+            .to_jwt()
+        )
+
     def generate_token(
         self,
         room_name: str,
@@ -58,24 +78,60 @@ class LiveKitService:
         if len(participant_name.strip()) > 128:
             raise ValueError("participant_name must be at most 128 characters")
 
-        token = api.AccessToken(
-            api_key=settings.LIVEKIT_API_KEY,
-            api_secret=settings.LIVEKIT_API_SECRET,
+        return self._sign_participant_token(
+            identity,
+            participant_name.strip(),
+            timedelta(hours=1),
+            api.VideoGrants(
+                room_join=True,
+                room=room_name,
+                can_publish=can_publish,
+                can_subscribe=True,
+                can_publish_data=can_publish,
+            ),
         )
-        return (
-            token.with_identity(identity)
-            .with_name(participant_name.strip())
-            .with_ttl(timedelta(hours=1))
-            .with_grants(
-                api.VideoGrants(
+
+    def generate_participant_token(
+        self,
+        room_name: str,
+        participant_identity: str,
+        participant_name: str,
+        call_type: str,
+        ttl_seconds: int,
+    ) -> str:
+        """Create a short-lived call-scoped token with media-specific grants."""
+        room_name = self._validate_room_name(room_name)
+        try:
+            identity = str(UUID(str(participant_identity)))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("participant_identity must be a valid UUID") from exc
+        if call_type not in {"audio", "video"}:
+            raise ValueError("call_type must be 'audio' or 'video'")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be a positive integer")
+        if not isinstance(participant_name, str) or not participant_name.strip():
+            participant_name = identity
+        participant_name = participant_name.strip()[:128]
+
+        sources = ["MICROPHONE"]
+        if call_type == "video":
+            sources.append("CAMERA")
+        return self._sign_participant_token(
+            identity,
+            participant_name,
+            timedelta(seconds=ttl_seconds),
+            api.VideoGrants(
                     room_join=True,
                     room=room_name,
-                    can_publish=can_publish,
+                    can_publish=True,
                     can_subscribe=True,
-                    can_publish_data=can_publish,
-                )
-            )
-            .to_jwt()
+                    can_publish_data=False,
+                    can_publish_sources=sources,
+                    room_admin=False,
+                    room_create=False,
+                    room_list=False,
+                    room_record=False,
+            ),
         )
 
     @staticmethod

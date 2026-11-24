@@ -46,3 +46,21 @@ class AcceptCallResponse(BaseModel):
     success: bool = True
     message: str = "Call accepted successfully"
     data: dict
+
+class CallTokenParticipant(BaseModel):
+    identity: UUID
+    role: str
+
+class CallTokenData(BaseModel):
+    call_id: UUID
+    room_name: str
+    call_type: CallType
+    livekit_url: str
+    participant: CallTokenParticipant
+    token: str
+    expires_at: datetime
+
+class CallTokenResponse(BaseModel):
+    success: bool = True
+    message: str = "LiveKit token generated successfully"
+    data: CallTokenData

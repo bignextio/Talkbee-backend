@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     LIVEKIT_URL: str = ""
     LIVEKIT_API_KEY: str = ""
     LIVEKIT_API_SECRET: str = ""
+    LIVEKIT_PARTICIPANT_TOKEN_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
     REDIS_URL: str = ""
     REDIS_DISABLE_SSL_VERIFY: bool = False
     HOST_PRESENCE_HEARTBEAT_SECONDS: int = Field(default=25, ge=1)
