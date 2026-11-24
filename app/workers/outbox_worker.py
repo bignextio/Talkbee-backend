@@ -1,12 +1,15 @@
-"""Publish durable call events to existing host presence Redis channels."""
+"""Deliver durable participant events and retry persisted call cleanup jobs."""
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 from sqlalchemy import select
 from app.core.redis import RedisConnectionManager
 from app.core.database import SessionLocal
 from app.models.outbox_event import OutboxEvent
 from app.services.presence_service import PresenceService
+from app.services.livekit_service import LiveKitService
+from app.services.call_termination_service import process_termination_request
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +41,7 @@ async def run():
     manager = RedisConnectionManager()
     redis = await manager.connect()
     presence = PresenceService(redis)
+    livekit = None
     try:
         while True:
             item = await asyncio.to_thread(_claim)
@@ -50,7 +54,12 @@ async def run():
                 target_id = payload.get("target_id")
                 target_type = payload.get("target_type")
                 payload["event_id"] = str(event_id)
-                if target_type == "caller" and target_id:
+                if kind == "call_cleanup":
+                    call_id = UUID(payload["call_id"])
+                    if livekit is None:
+                        livekit = LiveKitService()
+                    await process_termination_request(call_id, livekit, presence)
+                elif target_type == "caller" and target_id:
                     await redis.publish(f"talkbee:presence:user:{target_id}:events", __import__("json").dumps({"event": kind, "data": {k:v for k,v in payload.items() if k not in {"target_id", "target_type", "host_id"}}}))
                 elif host_id:
                     data = {key: value for key, value in payload.items() if key not in {"host_id", "target_id", "target_type"}}
@@ -60,6 +69,8 @@ async def run():
                 log.warning("Outbox delivery failed (%s)", type(exc).__name__)
                 await asyncio.to_thread(_mark, event_id, str(exc))
     finally:
+        if livekit is not None:
+            await livekit.aclose()
         await manager.close()
 
 if __name__ == "__main__":

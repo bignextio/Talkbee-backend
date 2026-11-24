@@ -16,7 +16,7 @@ from app.models.host import Host
 from app.models.outbox_event import OutboxEvent
 from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.services.billing_service import process_next_billing_interval
-from app.services.call_termination_service import close_call_room, process_termination_request
+from app.services.call_termination_service import close_call_room, enqueue_call_cleanup, process_termination_request
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 
@@ -58,23 +58,32 @@ def _record_event(event_id: str, event_type: str, room_name: str, identity: str,
                     return "recorded", call.id
                 now = occurred_at
                 call.ended_at = now
-                if event_type == "participant_left":
-                    call.termination_requested_at = call.termination_requested_at or now
-                    call.termination_reason = call.termination_reason or "participant_left"
+                call.termination_requested_at = call.termination_requested_at or now
+                enqueue_call_cleanup(db, call)
                 if call.connected_at is None:
                     call.status = "failed"
                     call.failure_reason = "room_closed_before_connection"
+                    call.termination_reason = call.termination_reason or "connection_failed"
                 else:
                     call.status = "ended"
                     call.duration_seconds = max(0, int((now - call.connected_at).total_seconds()))
+                    if event_type == "participant_left":
+                        call.termination_reason = call.termination_reason or (
+                            "caller_disconnected" if identity == str(call.caller_id) else "host_disconnected"
+                        )
+                    else:
+                        call.termination_reason = call.termination_reason or "user_ended"
+                call.updated_at = now
                 for target_type, target_id in (("host", str(call.host_id)), ("caller", str(call.caller_id))):
                     db.add(OutboxEvent(event_type="call_ended", aggregate_id=call.id, payload={
                         "target_type": target_type, "target_id": target_id,
                         "host_id": str(call.host_id), "call_id": str(call.id), "status": call.status,
+                        "reason": call.termination_reason, "duration_seconds": call.duration_seconds,
+                        "ended_at": call.ended_at.isoformat(),
                     }))
                 call_id = call.id
                 db.commit()
-                return ("termination_requested" if event_type == "participant_left" else "ended"), call_id
+                return "termination_requested", call_id
             db.commit()
             return "recorded", call.id
         except IntegrityError:
@@ -95,7 +104,7 @@ def _charge_initial_interval(call_id):
 
 @router.post(
     "/livekit", summary="Process LiveKit Room Webhook",
-    description="Accepts LiveKit-signed participant and room lifecycle events. Request body: raw JSON LiveKit WebhookEvent, authenticated by LiveKit's Authorization signature header. Participant join events are matched to the stored caller and assigned host UUIDs; billing starts only after both signed identities have joined the stored room. Duplicate event IDs are ignored. Clients must not call this endpoint.",
+    description="Accepts LiveKit-signed participant and room lifecycle events. Request body: raw JSON LiveKit WebhookEvent, authenticated by LiveKit's Authorization signature header. Participant join events are matched to the stored caller and assigned host UUIDs; billing starts only after both signed identities have joined the stored room. Trusted participant-left and room-finished events use the current immediate termination policy; this backend does not yet provide a participant reconnection grace window. Duplicate event IDs are ignored. Clients must not call this endpoint.",
     responses={200:{"description":"Webhook event accepted or recognized as a duplicate.","content":{"application/json":{"schema":{"type":"object","properties":{"success":{"type":"boolean"},"message":{"type":"string"},"duplicate":{"type":"boolean"}}},"example":{"success":True,"message":"Webhook processed","duplicate":False}}}},400:{"description":"Malformed webhook event."},401:{"description":"LiveKit signature verification failed."},503:{"description":"LiveKit integration is unavailable."}},
 )
 async def livekit_webhook(
