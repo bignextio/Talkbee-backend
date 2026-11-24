@@ -18,7 +18,10 @@ def get_livekit_service(request: Request) -> LiveKitService:
     """Return the LiveKit client initialized by the application lifespan."""
     service = getattr(request.app.state, "livekit_service", None)
     if service is None:
-        raise RuntimeError("LiveKit service has not been initialized")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LiveKit token service is unavailable",
+        )
     return service
 
 

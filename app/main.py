@@ -1,5 +1,6 @@
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -24,12 +25,19 @@ from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
 
+logger = logging.getLogger(__name__)
+
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
     """Initialize shared LiveKit and Redis clients for the process lifetime."""
-    livekit_service = LiveKitService()
+    try:
+        livekit_service = LiveKitService()
+    except RuntimeError as exc:
+        # Keep the REST API available; only LiveKit-dependent endpoints return 503.
+        logger.warning("LiveKit service is unavailable (%s)", type(exc).__name__)
+        livekit_service = None
     redis_manager = RedisConnectionManager()
     cleanup_task = None
     try:
@@ -47,7 +55,8 @@ async def lifespan(application: FastAPI):
         try:
             await redis_manager.close()
         finally:
-            await livekit_service.aclose()
+            if livekit_service is not None:
+                await livekit_service.aclose()
 
 
 app = FastAPI(
