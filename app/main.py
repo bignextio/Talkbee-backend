@@ -60,9 +60,27 @@ async def lifespan(application: FastAPI):
 
 
 app = FastAPI(
-    title="TalkBee API",
-    description="Backend REST API for TalkBee",
+    title="TalkBee Backend API",
+    description=(
+        "REST API for TalkBee authentication, profiles, host listings and presence, "
+        "support tickets, audio/video call management, and LiveKit participant tokens. "
+        "Protected routes use the documented Bearer access token unless stated otherwise. "
+        "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
+        "transaction history, and host earnings endpoints are not currently implemented."
+    ),
     version="1.0.0",
+    openapi_tags=[
+        {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
+        {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
+        {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
+        {"name": "Hosts", "description": "Create and manage host profiles, discover active hosts, and view public host details."},
+        {"name": "Host Presence", "description": "Host online presence, accepting-calls preference, and single-use WebSocket tickets."},
+        {"name": "Host Calls", "description": "Recover active incoming calls assigned to the authenticated host."},
+        {"name": "Calls", "description": "Start, accept, reject, cancel, and authorize access to audio/video calls."},
+        {"name": "LiveKit", "description": "Issue short-lived, room-scoped LiveKit participant tokens for accepted calls."},
+        {"name": "Health", "description": "Service and database readiness checks."},
+        {"name": "General", "description": "General API information."},
+    ],
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
@@ -343,7 +361,7 @@ async def swagger_oauth2_redirect():
 
 
 # Root Endpoint
-@app.get("/")
+@app.get("/", summary="API Welcome", description="Return a basic welcome message to confirm that the TalkBee API root is reachable.", tags=["General"], responses={200: {"description": "API welcome message.", "content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},"example":{"message":"Welcome to TalkBee API"}}}}})
 def home():
     return {"message": "Welcome to TalkBee API"}
 
@@ -353,9 +371,15 @@ def home():
     "/health",
     tags=["Health"],
     summary="Check API health and database readiness",
+    description="Checks that the API process can execute a database connectivity query. This endpoint does not require authentication and returns 503 when the database check fails.",
     responses={
+        200: {
+            "description": "API is reachable and PostgreSQL responded to the readiness query.",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string"}, "service": {"type": "string"}, "checks": {"type": "object"}}, "required": ["status", "service", "checks"]}, "example": {"status": "healthy", "service": "talkbee-backend", "checks": {"api": "healthy", "database": "healthy"}}}},
+        },
         503: {
-            "description": "PostgreSQL database is unavailable"
+            "description": "PostgreSQL database is unavailable.",
+            "content": {"application/json": {"example": {"status": "unhealthy", "service": "talkbee-backend", "checks": {"api": "healthy", "database": "unhealthy"}}}},
         }
     }
 )

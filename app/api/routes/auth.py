@@ -3,7 +3,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -30,10 +30,15 @@ router = APIRouter(
 
 
 class GoogleLoginRequest(BaseModel):
-    id_token: str
+    model_config = ConfigDict(json_schema_extra={"examples": [{"id_token": "<google_id_token>"}]})
+    id_token: str = Field(description="Google ID token obtained by the client from Google Sign-In.")
 
 
-@router.get("/me")
+@router.get(
+    "/me", summary="Get Authenticated Account Summary",
+    description="Returns a compact account summary for the user identified by the Bearer access token. The account must exist and be active.",
+    responses={200:{"description":"Account summary returned.","content":{"application/json":{"schema":{"type":"object","properties":{"id":{"type":"string","format":"uuid"},"email":{"type":"string","format":"email"},"name":{"type":["string","null"]},"profile_picture":{"type":["string","null"]}}},"example":{"id":"33333333-3333-4333-8333-333333333333","email":"user@example.com","name":"Jordan","profile_picture":None}}}},401:{"description":"Missing, invalid, or expired access token."}},
+)
 def get_my_profile(
     current_user: User = Depends(get_current_user),
 ):
@@ -48,6 +53,9 @@ def get_my_profile(
 @router.post(
     "/refresh",
     response_model=RefreshTokenResponse,
+    summary="Refresh Access and Refresh Tokens",
+    description="Validates and revokes the supplied refresh token, then issues a replacement access and refresh token pair in one database transaction. Send the returned refresh token on the next refresh or logout request. This endpoint authenticates using the refresh-token body, not a Bearer access token.",
+    responses={200:{"description":"A new token pair was issued."},401:{"description":"Refresh token is invalid, expired, revoked, or belongs to an inactive account."},500:{"description":"Token rotation could not be completed."}},
 )
 def refresh_access_token(
     request: RefreshTokenRequest,
@@ -100,7 +108,11 @@ def refresh_access_token(
     )
 
 
-@router.post("/logout")
+@router.post(
+    "/logout", summary="Revoke Refresh Token",
+    description="Revokes the refresh token supplied in the request body. This endpoint does not require a Bearer access token; logout succeeds only for a valid, unrevoked refresh token.",
+    responses={200:{"description":"Refresh token revoked.","content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},"example":{"message":"Logged out successfully"}}}},401:{"description":"Refresh token is invalid, expired, or already revoked."},500:{"description":"Logout could not be completed."}},
+)
 def logout(
     request: RefreshTokenRequest,
     db: Session = Depends(get_db),
@@ -142,7 +154,32 @@ def logout(
     }
 
 
-@router.post("/google", status_code=status.HTTP_200_OK)
+@router.post(
+    "/google", status_code=status.HTTP_200_OK, summary="Sign In or Register with Google",
+    description="Verifies a Google ID token, finds or creates the TalkBee account, and returns a Bearer access/refresh token pair. A new account returns HTTP 201; an existing account returns HTTP 200. No TalkBee Bearer token is required for this operation.",
+    responses={
+        200: {
+            "description": "Existing account signed in.",
+            "content": {"application/json": {"schema": {"type":"object", "properties":{"success":{"type":"boolean"},"message":{"type":"string"},"is_new_user":{"type":"boolean"},"user":{"type":"object"},"tokens":{"type":"object"}}}, "example": {
+                "success": True, "message": "Login successful", "is_new_user": False,
+                "user": {"id": "33333333-3333-4333-8333-333333333333", "google_id": "google-subject", "email": "user@example.com", "name": "Jordan", "profile_picture": None, "is_active": True},
+                "tokens": {"access_token": "<access_token>", "refresh_token": "<refresh_token>", "token_type": "bearer", "expires_in": 900},
+            }}},
+        },
+        201: {
+            "description": "New account registered.",
+            "content": {"application/json": {"schema": {"type":"object", "properties":{"success":{"type":"boolean"},"message":{"type":"string"},"is_new_user":{"type":"boolean"},"user":{"type":"object"},"tokens":{"type":"object"}}}, "example": {
+                "success": True, "message": "Registration successful", "is_new_user": True,
+                "user": {"id": "33333333-3333-4333-8333-333333333333", "google_id": "google-subject", "email": "user@example.com", "name": "Jordan", "profile_picture": None, "is_active": True},
+                "tokens": {"access_token": "<access_token>", "refresh_token": "<refresh_token>", "token_type": "bearer", "expires_in": 900},
+            }}},
+        },
+        403: {"description": "The TalkBee account is inactive."},
+        409: {"description": "A conflicting account already uses the email."},
+        422: {"description": "The request body is invalid."},
+        500: {"description": "Google authentication could not be completed."},
+    },
+)
 def google_login(
     request: GoogleLoginRequest,
     response: Response,
