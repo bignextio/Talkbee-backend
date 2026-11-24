@@ -140,6 +140,7 @@ app.add_middleware(
     #allow_methods=["GET", "POST", "OPTIONS"],
     allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
 
 

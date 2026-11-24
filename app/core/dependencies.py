@@ -29,7 +29,10 @@ def get_presence_service(request: Request) -> PresenceService:
     """Return the Redis-backed presence service initialized by lifespan."""
     service = getattr(request.app.state, "presence_service", None)
     if service is None:
-        raise RuntimeError("Host presence service has not been initialized")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Host presence is temporarily unavailable",
+        )
     return service
 
 
