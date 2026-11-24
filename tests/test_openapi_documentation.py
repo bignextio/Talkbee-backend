@@ -1,10 +1,12 @@
 """Repository-wide checks that every registered REST operation is documented."""
+from pathlib import Path
 from app.main import app
 
 
 def test_all_rest_operations_have_complete_openapi_documentation():
     schema = app.openapi()
     declared_tags = {tag["name"] for tag in schema["tags"]}
+    assert len(declared_tags) == len(schema["tags"])
     operations = [
         (method, path, operation)
         for path, methods in schema["paths"].items()
@@ -18,6 +20,10 @@ def test_all_rest_operations_have_complete_openapi_documentation():
         assert len(operation.get("description", "").strip()) >= 30, (method, path)
         assert operation.get("tags"), (method, path)
         assert set(operation["tags"]).issubset(declared_tags), (method, path)
+        assert "Request body:" in operation["description"] or "requestBody" in operation, (method, path)
+        if operation.get("security"):
+            assert "Bearer access token" in operation["description"]
+            assert "401" in operation["responses"]
 
         for parameter in operation.get("parameters", []):
             assert parameter.get("description"), (method, path, parameter["name"])
@@ -35,7 +41,15 @@ def test_all_rest_operations_have_complete_openapi_documentation():
         success_codes = [code for code in ("200", "201") if code in operation["responses"]]
         for code in success_codes:
             response_content = operation["responses"][code].get("content", {}).get("application/json", {})
-            assert response_content.get("schema"), (method, path, code)
+            response_schema = response_content.get("schema", {})
+            assert response_schema, (method, path, code)
+            ref = response_schema.get("$ref")
+            if ref is None and response_schema.get("type") == "array":
+                ref = response_schema.get("items", {}).get("$ref")
+            response_model = schema["components"]["schemas"].get(ref.rsplit("/", 1)[-1], {}) if ref else {}
+            assert response_content.get("example") or response_content.get("examples") or response_model.get("examples"), (method, path, code)
 
     assert "HTTPBearer" in schema["components"]["securitySchemes"]
     assert "/api/v1/calls/{call_id}/token" in schema["paths"]
+    websocket_docs = Path(__file__).parents[1] / "docs" / "websocket-api.md"
+    assert websocket_docs.exists() and "/api/v1/ws/host" in websocket_docs.read_text()

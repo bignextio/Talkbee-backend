@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    BigInteger,
     Integer,
     Numeric,
     String,
@@ -51,6 +52,9 @@ class Call(Base):
         CheckConstraint("duration_seconds >= 0", name="ck_calls_duration_nonnegative"),
         CheckConstraint("coins_per_minute > 0", name="ck_calls_coins_per_minute_positive"),
         CheckConstraint("coins_charged >= 0", name="ck_calls_coins_charged_nonnegative"),
+        CheckConstraint("host_earnings_coins >= 0", name="ck_calls_host_earnings_coins_nonnegative"),
+        CheckConstraint("platform_revenue_coins >= 0", name="ck_calls_platform_revenue_coins_nonnegative"),
+        CheckConstraint("coins_charged = host_earnings_coins + platform_revenue_coins", name="ck_calls_coin_split_balanced"),
         CheckConstraint("host_earnings >= 0", name="ck_calls_host_earnings_nonnegative"),
         Index("ix_calls_caller_id", "caller_id"),
         Index("ix_calls_host_id", "host_id"),
@@ -91,6 +95,14 @@ class Call(Base):
     ended_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    caller_joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    host_joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_billed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    billing_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    termination_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    termination_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    termination_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(String(100), nullable=True)
     rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -99,8 +111,10 @@ class Call(Base):
     )
     coins_per_minute: Mapped[int] = mapped_column(Integer, nullable=False)
     coins_charged: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default=text("0")
+        BigInteger, nullable=False, default=0, server_default=text("0")
     )
+    host_earnings_coins: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    platform_revenue_coins: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=text("0"))
     host_earnings: Mapped[Decimal] = mapped_column(
         Numeric(12, 2),
         nullable=False,

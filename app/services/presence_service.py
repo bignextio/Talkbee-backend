@@ -522,7 +522,7 @@ class PresenceService:
         data: dict[str, Any],
     ) -> None:
         """Publish a host-scoped server event to active WebSocket workers."""
-        if event not in {"presence_updated", "incoming_call", "call_ended", "call_cancelled", "call_timeout"}:
+        if event not in {"presence_updated", "incoming_call", "call_ended", "call_cancelled", "call_timeout", "call.insufficient_balance"}:
             raise ValueError("Unsupported host presence event")
         try:
             await self.redis.publish(
