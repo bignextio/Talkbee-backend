@@ -29,6 +29,8 @@ def test_call_endpoints_are_registered_in_openapi():
     assert "/api/v1/hosts/me/calls/incoming" in paths
     assert "/api/v1/calls/{call_id}/token" in paths
     assert "/api/v1/calls/{call_id}/end" in paths
+    assert "/api/v1/calls/history" in paths
+    assert "/api/v1/calls/{call_id}" in paths
 
 
 def test_token_participant_resolution_uses_caller_identity_and_stored_room():

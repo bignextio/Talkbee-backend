@@ -1,12 +1,16 @@
 """Call initiation and host incoming-call actions."""
+from datetime import datetime
 from uuid import UUID
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_livekit_service, get_presence_service
 from app.models.user import User
-from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
+from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, CallType, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
+from app.schemas.call_history import CallDetailsResponse, CallHistoryResponse
 from app.services import call_service
+from app.services import call_history_service
 from app.services.presence_service import PresenceService
 from app.services.livekit_service import LiveKitService
 
@@ -42,6 +46,46 @@ async def end_call(
     db: Session = Depends(get_db),
 ):
     return await call_service.end_call(db, call_id, current_user, payload.reason)
+
+@router.get(
+    "/history",
+    response_model=CallHistoryResponse,
+    response_model_exclude_none=True,
+    summary="Get My Call History",
+    description="Lists calls where the authenticated account was the caller or owns the active assigned host profile. Participant fields describe the other person. Caller items include only caller charges; host items include only host earnings. Results are filtered and paginated in SQL, ordered by created_at descending then ID descending. Use status=missed for failed calls whose persisted failure_reason is no_answer.",
+    responses={200:{"description":"Filtered call history and pagination metadata."},401:{"description":"Authentication required."},422:{"description":"Invalid pagination, status, call type, or date filters."}},
+)
+async def get_call_history(
+    page: int = Query(default=1, ge=1, description="One-based page number."),
+    limit: int = Query(default=20, ge=1, le=100, description="Items per page, from 1 through 100."),
+    status_filter: str | None = Query(default=None, alias="status", description="Persisted status (initiated, ringing, accepted, rejected, ended, failed, cancelled) or derived classification missed."),
+    call_type: CallType | None = Query(default=None, description="Filter by audio or video."),
+    start_date: datetime | None = Query(default=None, description="Inclusive lower bound on call creation time; include a timezone."),
+    end_date: datetime | None = Query(default=None, description="Inclusive upper bound on call creation time; include a timezone."),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await run_in_threadpool(
+        call_history_service.get_call_history,
+        db, current_user, page=page, limit=limit, status=status_filter,
+        call_type=call_type.value if call_type else None,
+        start_date=start_date, end_date=end_date,
+    )
+
+@router.get(
+    "/{call_id}",
+    response_model=CallDetailsResponse,
+    response_model_exclude_none=True,
+    summary="Get Call Details",
+    description="Returns a call only to its caller or the TalkBee user who owns the assigned host profile. Other accounts receive 404. Participant and financial fields are role-aware; ledger entries include only the authenticated account's debits/refunds or host earnings. Wallet balance, platform revenue, email, and credentials are never returned.",
+    responses={200:{"description":"Role-aware call details and the authenticated participant's related ledger entries."},401:{"description":"Authentication required."},404:{"description":"Call does not exist or is not visible to this account."}},
+)
+async def get_call_details(
+    call_id: UUID = Path(description="UUID of a call in which the authenticated user participated."),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await run_in_threadpool(call_history_service.get_call_details, db, current_user, call_id)
 
 @router.post(
     "/{call_id}/token",
