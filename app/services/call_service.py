@@ -46,7 +46,7 @@ def _prepare_call(db: Session, caller: User, payload: StartCallRequest) -> Call:
             raise HTTPException(400, "Host rate is not configured")
         wallet = db.execute(select(Wallet).where(Wallet.user_id == caller.id).with_for_update()).scalar_one_or_none()
         minimum = rate * settings.CALL_MINIMUM_INITIAL_BALANCE_MINUTES
-        if wallet is None or wallet.coin_balance < minimum:
+        if wallet is None or wallet.balance_coins < minimum:
             raise HTTPException(400, "Insufficient coin balance")
         conflict = db.scalar(select(Call.id).where(Call.status.in_(ACTIVE), ((Call.caller_id == caller.id) | (Call.host_id == host.id))).limit(1))
         if conflict:

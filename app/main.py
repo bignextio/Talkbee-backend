@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
@@ -20,6 +21,9 @@ from app.api.routes.support_tickets import router as support_tickets_router
 from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
+from app.api.routes.wallet import router as wallet_router
+from app.api.routes.host_earnings import router as host_earnings_router
+from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
@@ -66,7 +70,7 @@ app = FastAPI(
         "support tickets, audio/video call management, and LiveKit participant tokens. "
         "Protected routes use the documented Bearer access token unless stated otherwise. "
         "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
-        "transaction history, and host earnings endpoints are not currently implemented."
+        "Coin wallet balance/history and host earnings summary endpoints are available; wallet purchases and payouts are not implemented."
     ),
     version="1.0.0",
     openapi_tags=[
@@ -78,6 +82,9 @@ app = FastAPI(
         {"name": "Host Calls", "description": "Recover active incoming calls assigned to the authenticated host."},
         {"name": "Calls", "description": "Start, accept, reject, cancel, and authorize access to audio/video calls."},
         {"name": "LiveKit", "description": "Issue short-lived, room-scoped LiveKit participant tokens for accepted calls."},
+        {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
+        {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
+        {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
     ],
@@ -85,6 +92,38 @@ app = FastAPI(
     redoc_url=None,
     lifespan=lifespan,
 )
+
+
+def _documented_openapi():
+    """Add consistent body/auth notes to every generated REST operation."""
+    if app.openapi_schema is not None:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+        tags=app.openapi_tags,
+    )
+    for path_item in schema.get("paths", {}).values():
+        for operation in path_item.values():
+            if not isinstance(operation, dict) or "responses" not in operation:
+                continue
+            description = operation.get("description", "").rstrip()
+            if "requestBody" not in operation and "Request body:" not in description:
+                description += "\n\nRequest body: none."
+            if operation.get("security") and "Bearer access token" not in description:
+                description += "\n\nAuthentication: Bearer access token required."
+            operation["description"] = description
+            if operation.get("security") and "401" not in operation["responses"]:
+                operation["responses"]["401"] = {
+                    "description": "Missing, invalid, or expired Bearer access token."
+                }
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _documented_openapi
 
 
 # CORS Configuration
@@ -112,6 +151,9 @@ app.include_router(support_tickets_router)
 app.include_router(hosts_router)
 app.include_router(calls_router)
 app.include_router(host_calls_router)
+app.include_router(wallet_router)
+app.include_router(host_earnings_router)
+app.include_router(livekit_webhooks_router)
 
 
 # Custom Swagger UI

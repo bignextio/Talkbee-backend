@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     HOST_PRESENCE_WS_TICKET_TTL_SECONDS: int = Field(default=60, ge=1)
     CALL_RING_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
     CALL_MINIMUM_INITIAL_BALANCE_MINUTES: int = Field(default=1, ge=1)
+    CALL_BILLING_POLL_SECONDS: int = Field(default=5, ge=1, le=60)
 
     model_config = SettingsConfigDict(
         env_file=".env",
