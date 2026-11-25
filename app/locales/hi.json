@@ -1,0 +1,17 @@
+
+{
+  "auth.login_success": "लॉगिन सफल हुआ",
+  "auth.registration_success": "पंजीकरण सफल हुआ",
+  "auth.logout_success": "सफलतापूर्वक लॉग आउट हो गया",
+  "auth.account_exists": "इस ईमेल पते से पहले से एक खाता मौजूद है",
+  "auth.account_inactive": "यह TalkBee खाता सक्रिय नहीं है",
+  "auth.google_auth_failed": "Google प्रमाणीकरण पूरा नहीं किया जा सका",
+  "auth.invalid_refresh_token": "रिफ्रेश टोकन अमान्य है, समाप्त हो चुका है या रद्द कर दिया गया है",
+  "auth.refresh_failed": "प्रमाणीकरण को नवीनीकृत नहीं किया जा सका",
+  "auth.logout_failed": "लॉग आउट नहीं किया जा सका",
+  "auth.unauthorized": "प्रमाणीकरण विवरण अमान्य हैं या उनकी अवधि समाप्त हो गई है",
+  "common.internal_error": "एक अप्रत्याशित त्रुटि हुई",
+  "common.not_found": "अनुरोधित जानकारी नहीं मिली",
+  "auth.language_updated": "पसंदीदा भाषा सफलतापूर्वक अपडेट की गई",
+"auth.unsupported_language": "असमर्थित भाषा। en, ml, kn, hi, ta या te का उपयोग करें।"
+}
