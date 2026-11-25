@@ -1,0 +1,17 @@
+
+{
+  "auth.login_success": "ലോഗിൻ വിജയിച്ചു",
+  "auth.registration_success": "രജിസ്ട്രേഷൻ വിജയിച്ചു",
+  "auth.logout_success": "വിജയകരമായി ലോഗ് ഔട്ട് ചെയ്തു",
+  "auth.account_exists": "ഈ ഇമെയിൽ വിലാസത്തിൽ ഇതിനകം ഒരു അക്കൗണ്ട് നിലവിലുണ്ട്",
+  "auth.account_inactive": "ഈ TalkBee അക്കൗണ്ട് സജീവമല്ല",
+  "auth.google_auth_failed": "Google പ്രാമാണീകരണം പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല",
+  "auth.invalid_refresh_token": "റിഫ്രഷ് ടോക്കൺ അസാധുവാണ്, കാലഹരണപ്പെട്ടതാണ് അല്ലെങ്കിൽ റദ്ദാക്കിയതാണ്",
+  "auth.refresh_failed": "പ്രാമാണീകരണം പുതുക്കാൻ കഴിഞ്ഞില്ല",
+  "auth.logout_failed": "ലോഗ് ഔട്ട് ചെയ്യാൻ കഴിഞ്ഞില്ല",
+  "auth.unauthorized": "പ്രാമാണീകരണ വിവരങ്ങൾ അസാധുവാണ് അല്ലെങ്കിൽ കാലഹരണപ്പെട്ടു",
+  "common.internal_error": "അപ്രതീക്ഷിതമായ ഒരു പിശക് സംഭവിച്ചു",
+  "common.not_found": "ആവശ്യപ്പെട്ട വിവരം കണ്ടെത്താനായില്ല",
+  "auth.language_updated": "ഇഷ്ടപ്പെട്ട ഭാഷ വിജയകരമായി മാറ്റി",
+"auth.unsupported_language": "പിന്തുണയില്ലാത്ത ഭാഷ. en, ml, kn, hi, ta, അല്ലെങ്കിൽ te ഉപയോഗിക്കുക."
+}

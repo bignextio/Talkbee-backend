@@ -1,0 +1,17 @@
+
+{
+  "auth.login_success": "Login successful",
+  "auth.registration_success": "Registration successful",
+  "auth.logout_success": "Logged out successfully",
+  "auth.account_exists": "An account with this email already exists",
+  "auth.account_inactive": "This TalkBee account is inactive",
+  "auth.google_auth_failed": "Unable to complete Google authentication",
+  "auth.invalid_refresh_token": "Invalid, expired, or revoked refresh token",
+  "auth.refresh_failed": "Unable to refresh authentication",
+  "auth.logout_failed": "Unable to logout",
+  "auth.unauthorized": "Invalid or expired authentication credentials",
+  "auth.language_updated": "Preferred language updated successfully",
+  "auth.unsupported_language": "Unsupported language. Use en, ml, kn, hi, ta, or te.",
+  "common.internal_error": "An unexpected error occurred",
+  "common.not_found": "Resource not found"
+}

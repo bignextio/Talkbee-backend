@@ -1,0 +1,17 @@
+
+{
+  "auth.login_success": "లాగిన్ విజయవంతమైంది",
+  "auth.registration_success": "నమోదు విజయవంతమైంది",
+  "auth.logout_success": "విజయవంతంగా లాగ్ అవుట్ అయ్యారు",
+  "auth.account_exists": "ఈ ఇమెయిల్ చిరునామాతో ఇప్పటికే ఒక ఖాతా ఉంది",
+  "auth.account_inactive": "ఈ TalkBee ఖాతా సక్రియంగా లేదు",
+  "auth.google_auth_failed": "Google ప్రమాణీకరణను పూర్తి చేయలేకపోయాము",
+  "auth.invalid_refresh_token": "రిఫ్రెష్ టోకెన్ చెల్లదు, గడువు ముగిసింది లేదా రద్దు చేయబడింది",
+  "auth.refresh_failed": "ప్రమాణీకరణను పునరుద్ధరించలేకపోయాము",
+  "auth.logout_failed": "లాగ్ అవుట్ చేయలేకపోయాము",
+  "auth.unauthorized": "ప్రమాణీకరణ వివరాలు చెల్లవు లేదా గడువు ముగిసింది",
+  "common.internal_error": "ఊహించని లోపం సంభవించింది",
+  "common.not_found": "అభ్యర్థించిన సమాచారం కనుగొనబడలేదు",
+  "auth.language_updated": "ప్రాధాన్య భాష విజయవంతంగా నవీకరించబడింది",
+"auth.unsupported_language": "మద్దతు లేని భాష. en, ml, kn, hi, ta లేదా te ఉపయోగించండి."
+}
