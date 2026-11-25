@@ -75,6 +75,7 @@ def get_request_language(
     accept_language: str | None = Header(
         default=None,
         alias="Accept-Language",
+        examples=["ml"],
         description=(
             "Preferred language for API response messages. "
             "Supported languages: English (en), Malayalam (ml), "
