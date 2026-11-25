@@ -95,7 +95,7 @@ app = FastAPI(
 
 
 def _documented_openapi():
-    """Add consistent body/auth notes to every generated REST operation."""
+    """Add consistent body/auth notes and localization header to REST operations."""
     if app.openapi_schema is not None:
         return app.openapi_schema
     schema = get_openapi(
@@ -119,6 +119,24 @@ def _documented_openapi():
                 operation["responses"]["401"] = {
                     "description": "Missing, invalid, or expired Bearer access token."
                 }
+            parameters = operation.setdefault("parameters", [])
+            has_language_header = any(
+                parameter.get("in") == "header"
+                and parameter.get("name", "").casefold() == "accept-language"
+                for parameter in parameters
+            )
+            if not has_language_header:
+                parameters.append({
+                    "name": "Accept-Language",
+                    "in": "header",
+                    "required": False,
+                    "description": "Optional response language. Supported values: en, ml, kn, hi, ta, te.",
+                    "schema": {
+                        "type": "string",
+                        "enum": ["en", "ml", "kn", "hi", "ta", "te"],
+                    },
+                    "example": "ml",
+                })
     app.openapi_schema = schema
     return app.openapi_schema
 

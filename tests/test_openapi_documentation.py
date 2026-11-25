@@ -28,6 +28,19 @@ def test_all_rest_operations_have_complete_openapi_documentation():
         for parameter in operation.get("parameters", []):
             assert parameter.get("description"), (method, path, parameter["name"])
 
+        language_parameters = [
+            parameter for parameter in operation.get("parameters", [])
+            if parameter.get("in") == "header" and parameter.get("name") == "Accept-Language"
+        ]
+        assert len(language_parameters) == 1, (method, path)
+        assert language_parameters[0]["required"] is False
+        assert "ml" in (
+            language_parameters[0].get("description", "")
+            + str(language_parameters[0].get("example", ""))
+            + str(language_parameters[0].get("schema", {}).get("enum", []))
+            + str(language_parameters[0].get("schema", {}).get("examples", []))
+        )
+
         request = operation.get("requestBody", {}).get("content", {}).get("application/json", {})
         request_schema = request.get("schema", {})
         if "$ref" in request_schema:
