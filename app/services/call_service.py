@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import jwt
 
 from fastapi import HTTPException
+from app.core.exceptions import LocalizedHTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -30,29 +31,35 @@ def _prepare_call(db: Session, caller: User, payload: StartCallRequest) -> Call:
         db.execute(select(User).where(User.id == caller.id).with_for_update()).scalar_one()
         host = db.execute(select(Host).where(Host.id == payload.host_id).with_for_update()).scalar_one_or_none()
         if not caller.is_active:
-            raise HTTPException(401, "Caller account is inactive")
+            raise LocalizedHTTPException(401, "call.caller_inactive")
         if host is None:
-            raise HTTPException(404, "Host not found")
+            raise LocalizedHTTPException(404, "host.not_found")
         host_user = db.get(User, host.user_id)
         if host.user_id == caller.id:
-            raise HTTPException(400, "You cannot call your own host profile")
+            raise LocalizedHTTPException(400, "call.self_call_not_allowed")
         if not host_user or not host_user.is_active:
-            raise HTTPException(400, "Host account is inactive")
+            raise LocalizedHTTPException(400, "call.host_inactive")
         if not host.is_active:
-            raise HTTPException(400, "Hosting is disabled")
+            raise LocalizedHTTPException(400, "call.hosting_disabled")
         enabled = host.audio_enabled if payload.call_type == CallType.AUDIO else host.video_enabled
         rate = host.audio_coins_per_minute if payload.call_type == CallType.AUDIO else host.video_coins_per_minute
         if not enabled:
-            raise HTTPException(400, f"Host does not support {payload.call_type.value}")
+            raise LocalizedHTTPException(
+                400,
+                "call.media_not_supported",
+                message_params={
+                    "call_type": payload.call_type.value,
+                },
+            )
         if rate is None or rate <= 0:
-            raise HTTPException(400, "Host rate is not configured")
+            raise LocalizedHTTPException(400, "call.rate_not_configured")
         wallet = db.execute(select(Wallet).where(Wallet.user_id == caller.id).with_for_update()).scalar_one_or_none()
         minimum = rate * settings.CALL_MINIMUM_INITIAL_BALANCE_MINUTES
         if wallet is None or wallet.balance_coins < minimum:
-            raise HTTPException(400, "Insufficient coin balance")
+            raise LocalizedHTTPException(400, "wallet.insufficient_balance")
         conflict = db.scalar(select(Call.id).where(Call.status.in_(ACTIVE), ((Call.caller_id == caller.id) | (Call.host_id == host.id))).limit(1))
         if conflict:
-            raise HTTPException(409, "Caller or host already has an active call")
+            raise LocalizedHTTPException(409, "call.active_conflict")
         now = datetime.now(timezone.utc)
         call_id = uuid.uuid4()
         call = Call(id=call_id, caller_id=caller.id, host_id=host.id, room_name=f"talkbee_{call_id}", call_type=payload.call_type.value, status="initiated", coins_per_minute=rate, expires_at=now + timedelta(seconds=settings.CALL_RING_TIMEOUT_SECONDS))
@@ -65,7 +72,7 @@ def _prepare_call(db: Session, caller: User, payload: StartCallRequest) -> Call:
         raise
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "Caller or host already has an active call") from exc
+        raise LocalizedHTTPException(409, "call.active_conflict") from exc
     except Exception:
         db.rollback()
         raise
@@ -74,7 +81,7 @@ def _ring_call(db: Session, call_id: uuid.UUID, caller: User) -> Call:
     try:
         call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one()
         if call.status != "initiated":
-            raise HTTPException(409, "Call could not be started")
+            raise LocalizedHTTPException(409, "call.start_failed")
         call.status = "ringing"
         host = db.get(Host, call.host_id)
         payload = {
@@ -98,10 +105,10 @@ async def start_call(db: Session, caller: User, payload: StartCallRequest, prese
         await presence.reserve_host(db, call.host_id, call.id)
     except PresenceConflict as exc:
         await run_in_threadpool(_fail_call, db, call.id, "host_unavailable")
-        raise HTTPException(409, "Host is currently unavailable") from exc
+        raise LocalizedHTTPException(409, "call.host_unavailable") from exc
     except Exception as exc:
         await run_in_threadpool(_fail_call, db, call.id, "reservation_failed")
-        raise HTTPException(503, "Host availability is temporarily unavailable") from exc
+        raise LocalizedHTTPException(503, "host.availability_unavailable") from exc
     try:
         call = await run_in_threadpool(_ring_call, db, call.id, caller)
     except Exception as exc:
@@ -110,7 +117,7 @@ async def start_call(db: Session, caller: User, payload: StartCallRequest, prese
             await presence.release_host_reservation(db, call.host_id, call.id)
         except Exception:
             pass
-        raise HTTPException(500, "Call could not be started") from exc
+        raise LocalizedHTTPException(500, "call.start_failed") from exc
     return {"success": True, "message": "Call initiated successfully", "data": {
         "call_id": call.id, "room_name": call.room_name, "host_id": call.host_id,
         "call_type": call.call_type, "status": call.status,
@@ -127,9 +134,9 @@ def _fail_call(db: Session, call_id: uuid.UUID, reason: str):
 def _host_for_user(db: Session, user_id: uuid.UUID) -> Host:
     host = db.scalar(select(Host).where(Host.user_id == user_id))
     if not host:
-        raise HTTPException(404, "Host profile not found")
+        raise LocalizedHTTPException(404, "host.profile_not_found")
     if not host.is_active:
-        raise HTTPException(400, "Host account is inactive")
+        raise LocalizedHTTPException(400, "call.host_inactive")
     return host
 
 def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, action: str, reason: str | None = None):
@@ -137,14 +144,14 @@ def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, a
         host = _host_for_user(db, user_id)
         call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one_or_none()
         if call is None:
-            raise HTTPException(404, "Call not found")
+            raise LocalizedHTTPException(404, "call.not_found")
         if call.host_id != host.id:
-            raise HTTPException(403, "You are not assigned to this call")
+            raise LocalizedHTTPException(403, "call.not_assigned")
         now = datetime.now(timezone.utc)
         if call.status != "ringing":
-            raise HTTPException(409, "Call is no longer ringing")
+            raise LocalizedHTTPException(409, "call.not_ringing")
         if call.expires_at and call.expires_at <= now:
-            raise HTTPException(409, "Call has expired")
+            raise LocalizedHTTPException(409, "call.expired")
         call.status = "accepted" if action == "accept" else "rejected"
         if action == "accept":
             call.answered_at = now
@@ -193,11 +200,11 @@ def _cancel_call(db: Session, caller_id: uuid.UUID, call_id: uuid.UUID):
     try:
         call = db.execute(select(Call).where(Call.id == call_id).with_for_update()).scalar_one_or_none()
         if call is None:
-            raise HTTPException(404, "Call not found")
+            raise LocalizedHTTPException(404, "call.not_found")
         if call.caller_id != caller_id:
-            raise HTTPException(403, "You are not assigned to this call")
+            raise LocalizedHTTPException(403, "call.not_assigned")
         if call.status != "ringing":
-            raise HTTPException(409, "Call is no longer ringing")
+            raise LocalizedHTTPException(409, "call.not_ringing")
         call.status = "cancelled"
         db.add(OutboxEvent(event_type="call_cancelled", aggregate_id=call.id, payload={"host_id": str(call.host_id), "call_id": str(call.id), "status": "cancelled"}))
         result = call.host_id
@@ -224,20 +231,20 @@ def _end_call(db: Session, call_id: uuid.UUID, user: User, reason: CallEndReason
         try:
             call_id = uuid.UUID(str(call_id))
         except (ValueError, TypeError, AttributeError) as exc:
-            raise HTTPException(404, "Call not found") from exc
+            raise LocalizedHTTPException(404, "call.not_found") from exc
         call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
         if call is None:
-            raise HTTPException(404, "Call not found")
+            raise LocalizedHTTPException(404, "call.not_found")
 
         host = db.get(Host, call.host_id)
         if call.caller_id != user.id and (host is None or host.user_id != user.id):
-            raise HTTPException(403, "You are not a participant in this call")
+            raise LocalizedHTTPException(403, "call.not_participant")
 
         # There is no administrator role/authorization dependency in this API.
         # Participants may only request a normal manual end; disconnect/failure
         # reasons are reserved for trusted internal lifecycle processing.
         if reason is not CallEndReason.USER_ENDED:
-            raise HTTPException(403, "This termination reason is reserved for trusted system actions")
+            raise LocalizedHTTPException(403, "call.reserved_termination_reason")
 
         if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
             result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
@@ -248,7 +255,13 @@ def _end_call(db: Session, call_id: uuid.UUID, user: User, reason: CallEndReason
             db.rollback()
             return result
         if call.status != "accepted":
-            raise HTTPException(409, f"A call in {call.status} state cannot be ended here")
+            raise LocalizedHTTPException(
+                409,
+                "call.invalid_end_state",
+                message_params={
+                    "status": call.status,
+                },
+            )
 
         now = datetime.now(timezone.utc)
         call.status = "ended"
@@ -298,7 +311,7 @@ async def end_call(
 def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
     call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
     if call is None:
-        raise HTTPException(404, "Call not found")
+        raise LocalizedHTTPException(404, "call.not_found")
     role = None
     if call.caller_id == user.id:
         role = "caller"
@@ -307,17 +320,17 @@ def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
         if host is not None and host.user_id == user.id:
             role = "host"
     if role is None:
-        raise HTTPException(403, "You are not a participant in this call")
+        raise LocalizedHTTPException(403, "call.not_participant")
     if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
         db.commit()
     if call.status != "accepted" or call.termination_requested_at is not None:
-        raise HTTPException(409, "Call is not accepted or is no longer available")
+        raise LocalizedHTTPException(409, "call.not_accepted")
     if call.call_type not in {"audio", "video"}:
-        raise HTTPException(422, "Call has an invalid media type")
+        raise LocalizedHTTPException(422, "call.invalid_media_type")
     try:
         room_name = LiveKitService._validate_room_name(call.room_name)
     except ValueError as exc:
-        raise HTTPException(422, "Call has an invalid room name") from exc
+        raise LocalizedHTTPException(422, "call.invalid_room_name") from exc
     return {
         "call_id": call.id,
         "room_name": room_name,
@@ -337,17 +350,17 @@ async def generate_participant_token(db: Session, call_id: uuid.UUID, user: User
             details["participant_name"], details["call_type"], ttl,
         )
     except ValueError as exc:
-        raise HTTPException(422, "Call room or participant information is invalid") from exc
+        raise LocalizedHTTPException(422, "call.invalid_participant_info") from exc
     except Exception as exc:
         # Do not expose SDK or signing details to API consumers.
-        raise HTTPException(503, "LiveKit token service is unavailable") from exc
+        raise LocalizedHTTPException(503, "common.livekit_unavailable") from exc
     # LiveKit SDK v2 emits integer exp claims. Read the expiry from the freshly
     # signed token so the API timestamp matches the actual JWT lifetime.
     try:
         claims = jwt.decode(token, options={"verify_signature": False, "verify_exp": False})
         expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
     except Exception as exc:
-        raise HTTPException(503, "LiveKit token service is unavailable") from exc
+        raise LocalizedHTTPException(503, "common.livekit_unavailable") from exc
     return {
         "success": True,
         "message": "LiveKit token generated successfully",

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from math import ceil
 from uuid import UUID
 
-from fastapi import HTTPException
+from app.core.exceptions import LocalizedHTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -34,7 +34,7 @@ def _utc_filter(value: datetime | None, name: str) -> datetime | None:
     if value is None:
         return None
     if value.tzinfo is None or value.utcoffset() is None:
-        raise HTTPException(422, f"{name} must include a timezone")
+        raise LocalizedHTTPException(422, "call.history_timezone_required", message_params={"name": name})
     return value.astimezone(timezone.utc)
 
 
@@ -103,18 +103,18 @@ def get_call_history(
 ) -> dict:
     """Return a stable SQL-paginated union of the user's caller and host calls."""
     if page < 1:
-        raise HTTPException(422, "page must be at least 1")
+        raise LocalizedHTTPException(422, "call.history_invalid_page")
     if limit < 1 or limit > 100:
-        raise HTTPException(422, "limit must be between 1 and 100")
+        raise LocalizedHTTPException(422, "call.history_invalid_limit")
     if status is not None and status not in CALL_STATUSES | {"missed"}:
-        raise HTTPException(422, "Unsupported call status filter")
+        raise LocalizedHTTPException(422, "call.history_invalid_status")
     if call_type is not None and call_type not in {"audio", "video"}:
-        raise HTTPException(422, "call_type must be audio or video")
+        raise LocalizedHTTPException(422, "call.history_invalid_type")
 
     start = _utc_filter(start_date, "start_date")
     end = _utc_filter(end_date, "end_date")
     if start is not None and end is not None and start > end:
-        raise HTTPException(422, "start_date must not be later than end_date")
+        raise LocalizedHTTPException(422, "call.history_invalid_date_range")
 
     # Caller access remains available even if their host profile is inactive.
     active_host_ids = db.scalars(select(Host.id).where(
@@ -172,7 +172,7 @@ def get_call_details(db: Session, current_user: User, call_id: UUID) -> dict:
         .where(or_(Call.caller_id == current_user.id, Host.user_id == current_user.id))
     ).one_or_none()
     if row is None:
-        raise HTTPException(404, "Call not found")
+        raise LocalizedHTTPException(404, "call.not_found")
     call, host, host_user_row, caller = row
     item = _item(call, host, host_user_row, caller, current_user.id).model_dump()
 
