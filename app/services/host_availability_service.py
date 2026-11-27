@@ -3,11 +3,11 @@ import logging
 from math import ceil
 from typing import Literal
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.exceptions import LocalizedHTTPException
 from app.models.host import Host
 from app.schemas.host import AvailableHostItem
 from app.schemas.host_presence import HostPresenceData
@@ -57,9 +57,16 @@ async def list_available_hosts(
     inactive Redis presence cannot be counted accurately in PostgreSQL.
     """
     if sort_by not in {"created_at", "display_name"} or order not in {"asc", "desc"}:
-        raise HTTPException(422, "Invalid host sorting parameters")
+        raise LocalizedHTTPException(
+            status_code=422,
+            message_key="host.invalid_sorting",
+        )
+
     if limit < 1 or limit > 100 or offset < 0:
-        raise HTTPException(422, "Invalid host pagination parameters")
+        raise LocalizedHTTPException(
+            status_code=422,
+            message_key="host.invalid_pagination",
+        )
 
     page_start = offset
     page_end = offset + limit
@@ -84,7 +91,10 @@ async def list_available_hosts(
             available_ids = await presence.get_available_host_ids(host_ids)
         except PresenceStorageUnavailable as exc:
             logger.warning("Host availability query failed (%s)", type(exc).__name__)
-            raise HTTPException(503, "Host availability is temporarily unavailable") from exc
+            raise LocalizedHTTPException(
+                status_code=503,
+                message_key="host.availability_unavailable",
+            ) from exc
 
         for host in candidates:
             if host.id not in available_ids:

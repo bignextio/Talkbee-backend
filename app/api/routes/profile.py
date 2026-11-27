@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
 from app.core.dependencies import get_authenticated_user
+from app.core.exceptions import LocalizedHTTPException
+from app.core.localization import get_request_language, translate
 from app.models.user import User
 from app.schemas.profile import ProfileResponse
 
@@ -16,6 +18,7 @@ router = APIRouter(prefix="/api/v1", tags=["Profile"])
 )
 def get_profile(
     current_user: User | None = Depends(get_authenticated_user),
+    language: str = Depends(get_request_language),
 ) -> ProfileResponse:
     """Retrieve the authenticated user's basic profile details using a valid Bearer access token.
 
@@ -24,18 +27,19 @@ def get_profile(
     """
 
     if current_user is None:
-        raise HTTPException(
+        raise LocalizedHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
+            message_key="common.user_not_found",
         )
 
     if not current_user.is_active:
-        raise HTTPException(
+        raise LocalizedHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This TalkBee account is inactive",
+            message_key="auth.account_inactive",
         )
 
     return ProfileResponse(
+        message=translate("profile.retrieved_success", language),
         data={
             "id": current_user.id,
             "email": current_user.email,

@@ -1,9 +1,12 @@
 import os
 
 from dotenv import load_dotenv
-from fastapi import HTTPException, status
+from fastapi import status
 from google.auth.transport import requests
 from google.oauth2 import id_token
+
+from app.core.exceptions import LocalizedHTTPException
+
 
 load_dotenv()
 
@@ -21,24 +24,24 @@ def verify_google_token(token: str) -> dict:
         )
 
     except ValueError as exc:
-        raise HTTPException(
+        raise LocalizedHTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired Google ID token",
+            message_key="auth.invalid_google_token",
         ) from exc
 
     if payload.get("email_verified") is not True:
-        raise HTTPException(
-            status_code=401,
-            detail="Google email is not verified",
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            message_key="auth.google_email_not_verified",
         )
 
     google_id = payload.get("sub")
     email = payload.get("email")
 
     if not google_id or not email:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing Google user information",
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            message_key="auth.google_user_info_missing",
         )
 
     return {
