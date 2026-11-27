@@ -1,26 +1,39 @@
 """Authenticated wallet and coin ledger endpoints."""
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.user import User
-from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
 from app.schemas.wallet import WalletBalanceResponse, WalletTransactionResponse
+from app.services.wallet_service import get_or_create_wallet
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/wallet", tags=["Wallet"])
 
 @router.get(
     "", response_model=WalletBalanceResponse, summary="Get My Wallet Balance",
-    description="Returns only the integer coin balance belonging to the authenticated user. A missing wallet returns 404; this read endpoint never creates or funds a wallet.",
-    responses={200:{"description":"Wallet balance returned."},401:{"description":"Authentication required."},404:{"description":"Wallet not found for the authenticated account."}},
+    description="Returns the wallet ID, owner ID, and integer coin balance for the authenticated user. If no wallet exists, an empty zero-balance wallet is created atomically; existing balances are never changed.",
+    responses={200:{"description":"Wallet balance returned."},401:{"description":"Authentication required."},503:{"description":"Wallet storage is temporarily unavailable."}},
 )
 def get_wallet(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    wallet = db.scalar(select(Wallet).where(Wallet.user_id == current_user.id))
-    if wallet is None:
-        raise HTTPException(status_code=404, detail="Wallet not found")
-    return {"success": True, "data": {"balance_coins": wallet.balance_coins}}
+    try:
+        wallet = get_or_create_wallet(db, current_user.id)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Wallet balance query failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Wallet balance is temporarily unavailable") from exc
+    return {"success": True, "data": {
+        "wallet_id": wallet.id,
+        "user_id": wallet.user_id,
+        "balance_coins": wallet.balance_coins,
+    }}
 
 @router.get(
     "/transactions", response_model=WalletTransactionResponse,

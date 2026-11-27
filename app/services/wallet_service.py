@@ -3,10 +3,31 @@ import uuid
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
+
+
+def get_or_create_wallet(db: Session, user_id: uuid.UUID) -> Wallet:
+    """Return the user's wallet, creating an empty one without replacing balances."""
+    wallet = db.scalar(select(Wallet).where(Wallet.user_id == user_id))
+    if wallet is not None:
+        return wallet
+
+    try:
+        # The unique user_id constraint makes concurrent first reads safe.
+        # A savepoint lets us recover from the losing concurrent insert.
+        with db.begin_nested():
+            wallet = Wallet(user_id=user_id, balance_coins=0)
+            db.add(wallet)
+            db.flush()
+    except IntegrityError:
+        wallet = db.scalar(select(Wallet).where(Wallet.user_id == user_id))
+        if wallet is None:
+            raise
+    return wallet
 
 
 def validate_coin_amount(amount_coins: int) -> int:
