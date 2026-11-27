@@ -5,10 +5,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class WalletBalanceData(BaseModel):
+    wallet_id: UUID = Field(description="Wallet identifier for the authenticated user.")
+    user_id: UUID = Field(description="Authenticated account that owns this wallet.")
     balance_coins: int = Field(description="Current integer coin balance for the authenticated user.")
 
 class WalletBalanceResponse(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"balance_coins": 2500}}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"wallet_id": "55555555-5555-4555-8555-555555555555", "user_id": "33333333-3333-4333-8333-333333333333", "balance_coins": 2500}}]})
     success: bool = True
     data: WalletBalanceData
 

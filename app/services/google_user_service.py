@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.services.wallet_service import get_or_create_wallet
 
 
 class GoogleAccountConflictError(Exception):
@@ -36,6 +37,7 @@ def get_or_create_google_user(
         if not user.is_active:
             raise InactiveUserError()
 
+        get_or_create_wallet(db, user.id)
         return user, False
 
     # Step 2: Do not silently link an existing email account.
@@ -72,9 +74,11 @@ def get_or_create_google_user(
             if not user.is_active:
                 raise InactiveUserError()
 
+            get_or_create_wallet(db, user.id)
             return user, False
 
         # Or another account may now own the email.
         raise GoogleAccountConflictError()
 
+    get_or_create_wallet(db, user.id)
     return user, True
