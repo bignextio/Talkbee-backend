@@ -2,12 +2,21 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from app.core.exceptions import LocalizedHTTPException
 
-from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi import Depends, FastAPI
+from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
+)
+from app.core.exception_handlers import (
+    localized_http_exception_handler,
+    localized_framework_http_exception_handler,
+    localized_request_validation_handler,
 )
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
@@ -148,6 +157,25 @@ def _documented_openapi():
 
 
 app.openapi = _documented_openapi
+
+
+# Register localized HTTP exception handler
+app.add_exception_handler(
+    LocalizedHTTPException,
+    localized_http_exception_handler,
+)
+
+# Register localized request validation handler
+app.add_exception_handler(
+    RequestValidationError,
+    localized_request_validation_handler,
+)
+
+# Register localized framework HTTP exception handler
+app.add_exception_handler(
+    StarletteHTTPException,
+    localized_framework_http_exception_handler,
+)
 
 
 # CORS Configuration
@@ -429,8 +457,8 @@ async def swagger_oauth2_redirect():
 
 # Root Endpoint
 @app.get("/", summary="API Welcome", description="Return a basic welcome message to confirm that the TalkBee API root is reachable.", tags=["General"], responses={200: {"description": "API welcome message.", "content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},"example":{"message":"Welcome to TalkBee API"}}}}})
-def home():
-    return {"message": "Welcome to TalkBee API"}
+def home(language: str = Depends(get_request_language)):
+    return {"message": translate("common.welcome", language)}
 
 
 # Health and Readiness Check

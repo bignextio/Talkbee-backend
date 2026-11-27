@@ -32,6 +32,17 @@ class PresenceStorageUnavailable(PresenceError):
 class PresenceConflict(PresenceError):
     """The requested state conflicts with current host or call state."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        message_key: str = "presence.conflict",
+        message_params: dict[str, Any] | None = None,
+    ):
+        super().__init__(message)
+        self.message_key = message_key
+        self.message_params = message_params or {}
+
 
 class PresenceForbidden(PresenceError):
     """The requested operation is not allowed for the authenticated host."""
@@ -288,13 +299,26 @@ class PresenceService:
     @staticmethod
     def _check_result(result: dict[str, Any], operation: str) -> None:
         if result["code"] == 3:
-            raise PresenceConflict("Host must have an active WebSocket connection")
+            raise PresenceConflict(
+                "Host must have an active WebSocket connection",
+                message_key="presence.active_connection_required",
+            )
         if result["code"] == 2:
-            raise PresenceConflict("Host is busy or unavailable")
+            raise PresenceConflict(
+                "Host is busy or unavailable",
+                message_key="presence.host_busy_or_unavailable",
+            )
         if result["code"] == 4:
-            raise PresenceConflict(f"Call does not own the host {operation}")
+            raise PresenceConflict(
+                f"Call does not own the host {operation}",
+                message_key="presence.operation_not_owned",
+                message_params={"operation": operation},
+            )
         if result["code"] == 5:
-            raise PresenceConflict("WebSocket connection has expired")
+            raise PresenceConflict(
+                "WebSocket connection has expired",
+                message_key="presence.connection_expired",
+            )
 
     async def create_websocket_ticket(self, user_id: UUID | str) -> str:
         """Create a cryptographically random, short-lived, single-use ticket."""
@@ -493,7 +517,10 @@ class PresenceService:
         result = await self._operate("reserve", host_id, call_id=call_id)
         self._check_result(result, "reservation")
         if result["code"] != 1:
-            raise PresenceConflict("Host could not be reserved")
+            raise PresenceConflict(
+                "Host could not be reserved",
+                message_key="presence.reservation_failed",
+            )
         await self._publish_presence_update(host_id, self._public_presence(result))
         return True
 
@@ -508,7 +535,10 @@ class PresenceService:
         result = await self._operate("mark_busy", host_id, call_id=call_id)
         self._check_result(result, "reservation")
         if result["code"] != 1:
-            raise PresenceConflict("Host reservation does not match this call")
+            raise PresenceConflict(
+                "Host reservation does not match this call",
+                message_key="presence.reservation_mismatch",
+            )
         await self._publish_presence_update(host_id, self._public_presence(result))
         return self._public_presence(result)
 
@@ -652,18 +682,29 @@ class PresenceService:
                 parsed_call_id = UUID(str(call_id))
                 parsed_host_id = UUID(str(host_id))
             except ValueError as exc:
-                raise PresenceConflict("Invalid call or host identifier") from exc
+                raise PresenceConflict(
+                    "Invalid call or host identifier",
+                    message_key="presence.invalid_identifier",
+                ) from exc
             call = db.get(Call, parsed_call_id)
             if call is None or call.host_id != parsed_host_id:
-                raise PresenceConflict("Call does not belong to this host")
+                raise PresenceConflict(
+                    "Call does not belong to this host",
+                    message_key="presence.call_host_mismatch",
+                )
             from app.models.host import Host
 
             host = db.get(Host, parsed_host_id)
             if host is None or not host.is_active:
-                raise PresenceConflict("Host account is not active")
+                raise PresenceConflict(
+                    "Host account is not active",
+                    message_key="host.account_inactive",
+                )
             if call.status not in allowed_states:
                 raise PresenceConflict(
-                    f"Call state {call.status!r} does not allow this operation"
+                    f"Call state {call.status!r} does not allow this operation",
+                    message_key="presence.invalid_call_state",
+                    message_params={"status": call.status},
                 )
 
         await run_in_threadpool(validate)

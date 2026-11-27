@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
+from app.core.localization import get_request_language, translate
 from app.core.dependencies import get_current_user, get_livekit_service, get_presence_service
 from app.models.user import User
 from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, CallType, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
@@ -17,20 +18,36 @@ from app.services.livekit_service import LiveKitService
 router = APIRouter(prefix="/api/v1/calls", tags=["Calls"])
 
 @router.post("/start", response_model=StartCallResponse, status_code=status.HTTP_201_CREATED, summary="Start Audio or Video Call", responses={400:{"description":"Caller or host is ineligible, media/rate is not configured, or balance is insufficient."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},409:{"description":"Host is unavailable or caller/host already has an active call."},422:{"description":"Invalid request body."},503:{"description":"Host presence service is unavailable."}}, description="Starts a call for the authenticated caller using the requested host profile and media type. The backend checks account state, Redis host availability, media support, configured per-minute rate, wallet eligibility, and active-call conflicts. It reserves the host and commits the call with a durable incoming-call event. No coins are deducted and no LiveKit token is issued; after the host accepts, each participant requests a token from the token endpoint.")
-async def start_call(payload: StartCallRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service)):
-    return await call_service.start_call(db, current_user, payload, presence)
+async def start_call(payload: StartCallRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service), language: str = Depends(get_request_language)):
+    result = await call_service.start_call(db, current_user, payload, presence)
+    return {
+        **result,
+        "message": translate("call.initiated_success", language),
+    }
 
 @router.post("/{call_id}/accept", response_model=CallAcceptedResponse, summary="Accept Incoming Call", description="Allows the active host account assigned to a ringing call to accept it. The call row is locked and must still be within its ringing deadline. After success, the host reservation is promoted to busy; request a LiveKit token separately to join the stored room.", responses={200:{"description":"Call accepted."},401:{"description":"Authentication required."},403:{"description":"The authenticated host does not own this call."},404:{"description":"Call or host profile not found."},409:{"description":"Call is not ringing or its deadline has passed."}})
-async def accept_call(call_id: UUID = Path(description="UUID of the ringing call to accept."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service)):
-    return await call_service.accept_call(db, current_user, call_id, presence)
+async def accept_call(call_id: UUID = Path(description="UUID of the ringing call to accept."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service), language: str = Depends(get_request_language)):
+    result = await call_service.accept_call(db, current_user, call_id, presence)
+    return {
+        **result,
+        "message": translate("call.accepted_success", language),
+    }
 
 @router.post("/{call_id}/reject", response_model=CallStateResponse, summary="Reject Incoming Call", description="Allows the assigned active host to reject a ringing call before its deadline. The rejection reason is recorded, the host reservation is released if it still belongs to this call, and no wallet or earnings entries are created.", responses={200:{"description":"Call rejected."},401:{"description":"Authentication required."},403:{"description":"The authenticated host does not own this call."},404:{"description":"Call or host profile not found."},409:{"description":"Call is no longer ringing or has expired."},422:{"description":"Invalid rejection request."}})
-async def reject_call(call_id: UUID = Path(description="UUID of the ringing call to reject."), payload: RejectCallRequest = RejectCallRequest(), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service)):
-    return await call_service.reject_call(db, current_user, call_id, payload.reason if payload else "host_rejected", presence)
+async def reject_call(call_id: UUID = Path(description="UUID of the ringing call to reject."), payload: RejectCallRequest = RejectCallRequest(), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service), language: str = Depends(get_request_language)):
+    result = await call_service.reject_call(db, current_user, call_id, payload.reason if payload else "host_rejected", presence)
+    return {
+        **result,
+        "message": translate("call.rejected_success", language),
+    }
 
 @router.post("/{call_id}/cancel", response_model=CallStateResponse, summary="Cancel Outgoing Call", description="Allows the caller who created a ringing call to cancel it. The backend verifies caller ownership, transitions the call to cancelled, and releases only that call's matching host reservation.", responses={200:{"description":"Call cancelled."},401:{"description":"Authentication required."},403:{"description":"The authenticated user did not create this call."},404:{"description":"Call not found."},409:{"description":"Call is no longer ringing."}})
-async def cancel_call(call_id: UUID = Path(description="UUID of the outgoing call to cancel."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service)):
-    return await call_service.cancel_call(db, current_user, call_id, presence)
+async def cancel_call(call_id: UUID = Path(description="UUID of the outgoing call to cancel."), current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service), language: str = Depends(get_request_language)):
+    result = await call_service.cancel_call(db, current_user, call_id, presence)
+    return {
+        **result,
+        "message": translate("call.cancelled_success", language),
+    }
 
 @router.post(
     "/{call_id}/end",
@@ -44,8 +61,13 @@ async def end_call(
     payload: EndCallRequest = EndCallRequest(),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ):
-    return await call_service.end_call(db, call_id, current_user, payload.reason)
+    result = await call_service.end_call(db, call_id, current_user, payload.reason)
+    return {
+        **result,
+        "message": translate("call.ended_success", language),
+    }
 
 @router.get(
     "/history",
@@ -64,13 +86,18 @@ async def get_call_history(
     end_date: datetime | None = Query(default=None, description="Inclusive upper bound on call creation time; include a timezone."),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ):
-    return await run_in_threadpool(
+    result = await run_in_threadpool(
         call_history_service.get_call_history,
         db, current_user, page=page, limit=limit, status=status_filter,
         call_type=call_type.value if call_type else None,
         start_date=start_date, end_date=end_date,
     )
+    return {
+        **result,
+        "message": translate("call.history_retrieved_success", language),
+    }
 
 @router.get(
     "/{call_id}",
@@ -84,8 +111,13 @@ async def get_call_details(
     call_id: UUID = Path(description="UUID of a call in which the authenticated user participated."),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ):
-    return await run_in_threadpool(call_history_service.get_call_details, db, current_user, call_id)
+    result = await run_in_threadpool(call_history_service.get_call_details, db, current_user, call_id)
+    return {
+        **result,
+        "message": translate("call.details_retrieved_success", language),
+    }
 
 @router.post(
     "/{call_id}/token",
@@ -106,5 +138,10 @@ async def generate_call_token(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     livekit: LiveKitService = Depends(get_livekit_service),
+    language: str = Depends(get_request_language),
 ):
-    return await call_service.generate_participant_token(db, call_id, current_user, livekit)
+    result = await call_service.generate_participant_token(db, call_id, current_user, livekit)
+    return {
+        **result,
+        "message": translate("call.token_generated_success", language),
+    }
