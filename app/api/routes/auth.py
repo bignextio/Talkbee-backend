@@ -9,7 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.localization import get_request_language, translate
-from app.core.security import create_access_token, decode_refresh_token
+from app.core.security import (
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
+    create_access_token,
+    decode_refresh_token,
+)
 from app.models.user import User
 from app.schemas.refresh_token import RefreshTokenRequest, RefreshTokenResponse
 from app.services.google_auth import verify_google_token
@@ -492,7 +496,7 @@ def logout(
                             "access_token": "<access_token>",
                             "refresh_token": "<refresh_token>",
                             "token_type": "bearer",
-                            "expires_in": 900,
+                            "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
                         },
                     },
                 },
@@ -538,7 +542,7 @@ def logout(
                             "access_token": "<access_token>",
                             "refresh_token": "<refresh_token>",
                             "token_type": "bearer",
-                            "expires_in": 900,
+                            "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
                         },
                     },
                 },
@@ -647,6 +651,6 @@ def google_login(
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "bearer",
-            "expires_in": 900,
+            "expires_in": JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         },
     }

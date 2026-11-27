@@ -51,6 +51,12 @@ async def lifespan(application: FastAPI):
         application.state.redis = redis_client
         application.state.presence_service = presence_service
         cleanup_task = asyncio.create_task(presence_service.cleanup_loop())
+        logger.info(
+            "Host presence cleanup task started heartbeat_seconds=%d ttl_seconds=%d reconnect_grace_seconds=%d",
+            getattr(presence_service, "heartbeat_seconds", 0),
+            getattr(presence_service, "ttl_seconds", 0),
+            getattr(presence_service, "reconnect_grace_seconds", 0),
+        )
         yield
     finally:
         if cleanup_task is not None:

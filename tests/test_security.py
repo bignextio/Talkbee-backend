@@ -1,11 +1,21 @@
 
 import pytest
+import jwt
+from uuid import uuid4
 
 from app.core.security import (
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
+    create_access_token,
     hash_password,
     verify_password,
     validate_password,
 )
+
+
+def test_access_token_uses_configured_expiration_minutes():
+    token = create_access_token(uuid4())
+    claims = jwt.decode(token, options={"verify_signature": False, "verify_exp": False})
+    assert claims["exp"] - claims["iat"] == JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
 
 def test_hash_password():

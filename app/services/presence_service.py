@@ -269,6 +269,10 @@ class PresenceService:
                 *args,
             )
         except RedisError as exc:
+            self._logger.warning(
+                "Presence Redis operation failed operation=%s host_id=%s error=%s",
+                operation, host_id, type(exc).__name__,
+            )
             raise PresenceStorageUnavailable(
                 "Presence storage is temporarily unavailable"
             ) from exc
@@ -349,6 +353,10 @@ class PresenceService:
             host_id,
             self._public_presence(result),
         )
+        self._logger.info(
+            "Host presence connection registered host_id=%s connection_count=%d status=%s ttl_seconds=%d",
+            host_id, result["connection_count"], result["status"], self.ttl_seconds,
+        )
         return result
 
     async def heartbeat(
@@ -361,6 +369,10 @@ class PresenceService:
             "heartbeat", host_id, connection_id=connection_id
         )
         self._check_result(result, "heartbeat")
+        self._logger.debug(
+            "Host presence heartbeat refreshed host_id=%s connection_id=%s status=%s ttl_seconds=%d",
+            host_id, connection_id, result["status"], self.ttl_seconds,
+        )
         return result
 
     async def unregister_connection(
@@ -371,6 +383,10 @@ class PresenceService:
         """Remove one device without affecting a host's other connections."""
         result = await self._operate(
             "unregister", host_id, connection_id=connection_id
+        )
+        self._logger.info(
+            "Host presence connection removed host_id=%s connection_count=%d status=%s",
+            host_id, result["connection_count"], result["status"],
         )
         await self._publish_presence_update(host_id, self._public_presence(result))
         return result
@@ -428,6 +444,10 @@ class PresenceService:
                 and int(result[4]) > 0
             ):
                 available.add(host_id)
+        self._logger.debug(
+            "Host availability Redis read candidates=%d available=%d",
+            len(unique_ids), len(available),
+        )
         return available
 
     async def set_host_availability(
@@ -542,6 +562,11 @@ class PresenceService:
                 previous_status = await self.redis.hget(base, "status")
                 result = await self._operate("refresh", host_id)
                 removed += result["expired_connections_removed"]
+                if result["expired_connections_removed"]:
+                    self._logger.info(
+                        "Expired host presence connections pruned host_id=%s count=%d status=%s",
+                        host_id, result["expired_connections_removed"], result["status"],
+                    )
                 if previous_status != result["status"]:
                     await self._publish_presence_update(
                         host_id, self._public_presence(result)
@@ -550,6 +575,8 @@ class PresenceService:
             raise PresenceStorageUnavailable(
                 "Presence storage is temporarily unavailable"
             ) from exc
+        if removed:
+            self._logger.info("Presence cleanup removed expired connections count=%d", removed)
         return removed
 
     async def cleanup_loop(self) -> None:

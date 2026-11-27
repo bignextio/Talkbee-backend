@@ -1,6 +1,7 @@
 """Mock-based tests for host presence Redis behavior."""
 
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -30,6 +31,7 @@ def fake_redis():
     client.set = AsyncMock(return_value=True)
     client.publish = AsyncMock(return_value=1)
     client.ping = AsyncMock(return_value=True)
+    client.info = AsyncMock(return_value={"run_id": "test-server", "redis_version": "7.2"})
     client.aclose = AsyncMock()
     return client
 
@@ -52,6 +54,18 @@ def test_redis_manager_pings_and_closes_shared_client(monkeypatch, fake_redis):
     fake_redis.ping.assert_awaited_once()
     run(manager.close())
     fake_redis.aclose.assert_awaited_once()
+
+
+def test_redis_startup_logs_safe_database_and_server_identity(monkeypatch, fake_redis, caplog):
+    fake_redis.info = AsyncMock(return_value={"run_id": "server-id", "redis_version": "7.2"})
+    monkeypatch.setattr(redis_module.Redis, "from_url", MagicMock(return_value=fake_redis))
+    with caplog.at_level(logging.INFO, logger="app.core.redis"):
+        run(RedisConnectionManager("rediss://secret-user:secret-pass@redis.example:6380/4").connect())
+    assert "db=4" in caplog.text
+    assert "server=server-id" in caplog.text
+    assert "rediss://" not in caplog.text
+    assert "secret-user" not in caplog.text
+    assert "secret-pass" not in caplog.text
 
 
 def test_redis_manager_fails_clearly_when_ping_fails(monkeypatch, fake_redis):
