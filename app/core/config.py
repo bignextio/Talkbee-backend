@@ -1,0 +1,33 @@
+"""Central application configuration."""
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Settings loaded from environment variables and ``.env``."""
+
+    database_url: str
+    LIVEKIT_URL: str = ""
+    LIVEKIT_API_KEY: str = ""
+    LIVEKIT_API_SECRET: str = ""
+    LIVEKIT_PARTICIPANT_TOKEN_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
+    REDIS_URL: str = ""
+    REDIS_DISABLE_SSL_VERIFY: bool = False
+    HOST_PRESENCE_HEARTBEAT_SECONDS: int = Field(default=25, ge=1)
+    HOST_PRESENCE_TTL_SECONDS: int = Field(default=75, ge=1)
+    HOST_PRESENCE_RECONNECT_GRACE_SECONDS: int = Field(default=10, ge=0)
+    HOST_PRESENCE_RESERVATION_TTL_SECONDS: int = Field(default=60, ge=1)
+    HOST_PRESENCE_WS_TICKET_TTL_SECONDS: int = Field(default=60, ge=1)
+    CALL_RING_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
+    CALL_MINIMUM_INITIAL_BALANCE_MINUTES: int = Field(default=1, ge=1)
+    CALL_BILLING_POLL_SECONDS: int = Field(default=5, ge=1, le=60)
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+
+settings = Settings()

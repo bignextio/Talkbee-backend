@@ -1,0 +1,78 @@
+"""Deliver durable participant events and retry persisted call cleanup jobs."""
+import asyncio
+import logging
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+from sqlalchemy import select
+from app.core.redis import RedisConnectionManager
+from app.core.database import SessionLocal
+from app.models.outbox_event import OutboxEvent
+from app.services.presence_service import PresenceService
+from app.services.livekit_service import LiveKitService
+from app.services.call_termination_service import process_termination_request
+
+log = logging.getLogger(__name__)
+
+def _claim():
+    with SessionLocal() as db:
+        event = db.scalar(select(OutboxEvent).where(OutboxEvent.published_at.is_(None), OutboxEvent.available_at <= datetime.now(timezone.utc)).order_by(OutboxEvent.available_at).with_for_update(skip_locked=True).limit(1))
+        if event is None:
+            return None
+        event.attempts += 1
+        event.available_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+        result = (event.id, event.event_type, dict(event.payload))
+        db.commit()
+        return result
+
+def _mark(event_id, error=None):
+    with SessionLocal() as db:
+        event = db.get(OutboxEvent, event_id)
+        if event is None:
+            return
+        if error is None:
+            event.published_at = datetime.now(timezone.utc)
+            event.last_error = None
+        else:
+            event.last_error = error[:2000]
+            event.available_at = datetime.now(timezone.utc) + timedelta(seconds=min(300, 2 ** min(event.attempts, 8)))
+        db.commit()
+
+async def run():
+    manager = RedisConnectionManager()
+    redis = await manager.connect()
+    presence = PresenceService(redis)
+    livekit = None
+    try:
+        while True:
+            item = await asyncio.to_thread(_claim)
+            if item is None:
+                await asyncio.sleep(1)
+                continue
+            event_id, kind, payload = item
+            try:
+                host_id = payload.get("host_id")
+                target_id = payload.get("target_id")
+                target_type = payload.get("target_type")
+                payload["event_id"] = str(event_id)
+                if kind == "call_cleanup":
+                    call_id = UUID(payload["call_id"])
+                    if livekit is None:
+                        livekit = LiveKitService()
+                    await process_termination_request(call_id, livekit, presence)
+                elif target_type == "caller" and target_id:
+                    await redis.publish(f"talkbee:presence:user:{target_id}:events", __import__("json").dumps({"event": kind, "data": {k:v for k,v in payload.items() if k not in {"target_id", "target_type", "host_id"}}}))
+                elif host_id:
+                    data = {key: value for key, value in payload.items() if key not in {"host_id", "target_id", "target_type"}}
+                    await presence.publish_host_event(host_id, kind, data)
+                await asyncio.to_thread(_mark, event_id)
+            except Exception as exc:
+                log.warning("Outbox delivery failed (%s)", type(exc).__name__)
+                await asyncio.to_thread(_mark, event_id, str(exc))
+    finally:
+        if livekit is not None:
+            await livekit.aclose()
+        await manager.close()
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(run())

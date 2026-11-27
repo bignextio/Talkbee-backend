@@ -1,0 +1,17 @@
+
+{
+  "auth.login_success": "ಲಾಗಿನ್ ಯಶಸ್ವಿಯಾಗಿದೆ",
+  "auth.registration_success": "ನೋಂದಣಿ ಯಶಸ್ವಿಯಾಗಿದೆ",
+  "auth.logout_success": "ಯಶಸ್ವಿಯಾಗಿ ಲಾಗ್ ಔಟ್ ಆಗಿದೆ",
+  "auth.account_exists": "ಈ ಇಮೇಲ್ ವಿಳಾಸದೊಂದಿಗೆ ಈಗಾಗಲೇ ಖಾತೆ ಅಸ್ತಿತ್ವದಲ್ಲಿದೆ",
+  "auth.account_inactive": "ಈ TalkBee ಖಾತೆ ಸಕ್ರಿಯವಾಗಿಲ್ಲ",
+  "auth.google_auth_failed": "Google ದೃಢೀಕರಣವನ್ನು ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "auth.invalid_refresh_token": "ರಿಫ್ರೆಶ್ ಟೋಕನ್ ಅಮಾನ್ಯವಾಗಿದೆ, ಅವಧಿ ಮುಗಿದಿದೆ ಅಥವಾ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ",
+  "auth.refresh_failed": "ದೃಢೀಕರಣವನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "auth.logout_failed": "ಲಾಗ್ ಔಟ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
+  "auth.unauthorized": "ದೃಢೀಕರಣ ವಿವರಗಳು ಅಮಾನ್ಯವಾಗಿವೆ ಅಥವಾ ಅವಧಿ ಮುಗಿದಿವೆ",
+  "common.internal_error": "ಅನಿರೀಕ್ಷಿತ ದೋಷ ಸಂಭವಿಸಿದೆ",
+  "common.not_found": "ವಿನಂತಿಸಿದ ಮಾಹಿತಿ ಕಂಡುಬಂದಿಲ್ಲ",
+  "auth.language_updated": "ಆದ್ಯತೆಯ ಭಾಷೆಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ",
+"auth.unsupported_language": "ಬೆಂಬಲಿಸದ ಭಾಷೆ. en, ml, kn, hi, ta ಅಥವಾ te ಬಳಸಿ."
+}

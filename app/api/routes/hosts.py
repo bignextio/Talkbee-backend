@@ -1,0 +1,317 @@
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
+from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, get_presence_service
+from app.models.host import Host
+from app.models.user import User
+from app.schemas.host import (
+    HostCreate,
+    HostUpdate,
+    HostAvailabilityUpdate,
+    HostResponse,
+    HostPublicResponse,
+    AvailableHostItem,
+)
+from app.services.host_availability_service import list_available_hosts
+from app.services.presence_service import PresenceService
+
+
+router = APIRouter(
+    prefix="/api/v1/hosts",
+    tags=["Hosts"],
+)
+
+
+# =========================================================
+# ENDPOINT 1: CREATE HOST PROFILE
+# POST /api/v1/hosts/me
+# =========================================================
+
+@router.post(
+    "/me",
+    response_model=HostResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create My Host Profile",
+    description="Creates one host profile for the authenticated user. New profiles begin offline; set host presence separately before receiving calls. Optional audio and video coin rates are per minute.",
+    responses={201:{"description":"Host profile created."},401:{"description":"Authentication required."},409:{"description":"A host profile already exists or a database constraint was violated."},422:{"description":"Request validation failed."}},
+)
+def create_host(
+    host_data: HostCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create one Host profile for the authenticated user."""
+
+    existing_host = db.scalar(
+        select(Host).where(Host.user_id == current_user.id)
+    )
+
+    if existing_host is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Host profile already exists",
+        )
+
+    new_host = Host(
+        user_id=current_user.id,
+        display_name=host_data.display_name,
+        profile_picture=host_data.profile_picture,
+        audio_enabled=host_data.audio_enabled,
+        video_enabled=host_data.video_enabled,
+        audio_coins_per_minute=host_data.audio_coins_per_minute,
+        video_coins_per_minute=host_data.video_coins_per_minute,
+        is_active=False,
+    )
+
+    db.add(new_host)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Unable to create Host profile due to a database constraint",
+        )
+
+    db.refresh(new_host)
+    return new_host
+
+
+# =========================================================
+# ENDPOINT 2: GET MY HOST PROFILE
+# GET /api/v1/hosts/me
+# =========================================================
+
+@router.get(
+    "/me",
+    response_model=HostResponse,
+    summary="Get My Host Profile",
+    description="Returns the host profile owned by the authenticated user, including media settings, configured per-minute rates, and database-managed active status.",
+    responses={200:{"description":"Host profile returned."},401:{"description":"Authentication required."},404:{"description":"No host profile exists for this account."}},
+)
+def get_my_host(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Retrieve the authenticated user's Host profile."""
+
+    host = db.scalar(
+        select(Host).where(Host.user_id == current_user.id)
+    )
+
+    if host is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Host profile not found",
+        )
+
+    return host
+
+
+# =========================================================
+# ENDPOINT 3: UPDATE HOST PROFILE
+# PATCH /api/v1/hosts/me
+# =========================================================
+
+@router.patch(
+    "/me",
+    response_model=HostResponse,
+    summary="Update My Host Profile",
+    description="Updates only supplied profile, media, and rate fields for the authenticated host. An active host must retain at least one enabled media type; rate fields, when supplied, must be positive.",
+    responses={200:{"description":"Host profile updated."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},422:{"description":"A field is invalid or the active host would have no enabled media type."}},
+)
+def update_my_host(
+    host_data: HostUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Update the authenticated Host's profile details."""
+
+    host = db.scalar(
+        select(Host).where(Host.user_id == current_user.id)
+    )
+
+    if host is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Host profile not found",
+        )
+
+    updates = host_data.model_dump(exclude_unset=True)
+
+    # Audio/video settings cannot be null.
+    for field in ("audio_enabled", "video_enabled"):
+        if field in updates and updates[field] is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{field} cannot be null",
+            )
+
+    # Calculate the resulting media settings.
+    audio_enabled = updates.get(
+        "audio_enabled",
+        host.audio_enabled,
+    )
+    video_enabled = updates.get(
+        "video_enabled",
+        host.video_enabled,
+    )
+
+    # An online Host must support audio or video.
+    if host.is_active and not (
+        audio_enabled or video_enabled
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "An active Host must have audio or video enabled"
+            ),
+        )
+
+    for field, value in updates.items():
+        setattr(host, field, value)
+
+    db.commit()
+    db.refresh(host)
+
+    return host
+
+
+# =========================================================
+# ENDPOINT 4: UPDATE HOST AVAILABILITY
+# PATCH /api/v1/hosts/me/availability
+# =========================================================
+
+@router.patch(
+    "/me/activation",
+    response_model=HostResponse,
+    summary="Set Host Profile Activation",
+    description="Updates the host profile's PostgreSQL active flag. This profile-level approval/activation is separate from Redis WebSocket presence and the accepting-calls preference managed at PATCH /api/v1/hosts/me/availability.",
+    responses={200:{"description":"Host status updated."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},422:{"description":"Cannot activate a host without an enabled media type."}},
+)
+def update_host_availability(
+    availability: HostAvailabilityUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Set the authenticated Host online or offline."""
+
+    host = db.scalar(
+        select(Host).where(Host.user_id == current_user.id)
+    )
+
+    if host is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Host profile not found",
+        )
+
+    if availability.is_active and not (
+        host.audio_enabled or host.video_enabled
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Enable audio or video before going online"
+            ),
+        )
+
+    host.is_active = availability.is_active
+
+    db.commit()
+    db.refresh(host)
+
+    return host
+
+
+# =========================================================
+# ENDPOINT 5: LIST AVAILABLE HOSTS
+# GET /api/v1/hosts/available
+# =========================================================
+
+@router.get(
+    "/available",
+    response_model=list[AvailableHostItem],
+    summary="List Currently Available Hosts",
+    description="Returns active host profiles whose current Redis presence is connected and accepting calls with no active reservation or call. PostgreSQL `hosts.is_active` provides profile activation, while Redis provides WebSocket presence, `accepting_calls`, and busy state. Missing, expired, offline, opted-out, away, and busy presence is excluded. The response remains a list; post-filter pagination totals are returned in `X-Total-Count`, `X-Total-Pages`, `X-Page`, `X-Limit`, `X-Has-Next`, and `X-Has-Previous` headers. Results are a point-in-time snapshot; GET does not reserve a host. Start Call performs a separate atomic Redis reservation and may return 409 if availability changed.",
+    responses={
+        200: {
+            "description": "Array of available host profiles with pagination metadata headers.",
+            "headers": {
+                "X-Total-Count": {"description": "Number of Redis-verified available hosts after filters.", "schema": {"type": "integer"}},
+                "X-Total-Pages": {"description": "Total pages at the requested limit; zero when no hosts are available.", "schema": {"type": "integer"}},
+                "X-Page": {"description": "One-based page derived from offset and limit.", "schema": {"type": "integer"}},
+                "X-Limit": {"description": "Requested page size.", "schema": {"type": "integer"}},
+                "X-Has-Next": {"description": "Whether another available-host page follows.", "schema": {"type": "boolean"}},
+                "X-Has-Previous": {"description": "Whether an earlier page exists.", "schema": {"type": "boolean"}},
+            },
+        },
+        422:{"description":"Invalid filter, ordering, or pagination parameter."},
+        503:{"description":"Redis availability could not be verified."},
+    },
+)
+async def get_available_hosts(
+    response: Response,
+    audio_enabled: bool | None = Query(default=None, description="Filter by audio support when true or false; omit to include either."),
+    video_enabled: bool | None = Query(default=None, description="Filter by video support when true or false; omit to include either."),
+    sort_by: Literal["created_at", "display_name"] = Query(default="created_at", description="Field used to sort results."),
+    order: Literal["asc", "desc"] = Query(default="desc", description="Sort direction."),
+    limit: int = Query(default=20, ge=1, le=100, description="Maximum number of profiles to return (1–100)."),
+    offset: int = Query(default=0, ge=0, description="Number of matching profiles to skip."),
+    db: Session = Depends(get_db),
+    presence: PresenceService = Depends(get_presence_service),
+):
+    """List hosts only when PostgreSQL and current Redis presence both allow calls."""
+    result = await list_available_hosts(
+        db,
+        presence,
+        audio_enabled=audio_enabled,
+        video_enabled=video_enabled,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    response.headers["X-Total-Count"] = str(result["pagination"]["total"])
+    response.headers["X-Total-Pages"] = str(result["pagination"]["total_pages"])
+    response.headers["X-Page"] = str(result["pagination"]["page"])
+    response.headers["X-Limit"] = str(limit)
+    response.headers["X-Has-Next"] = str(result["pagination"]["has_next"]).lower()
+    response.headers["X-Has-Previous"] = str(result["pagination"]["has_previous"]).lower()
+    return result["items"]
+
+
+# =========================================================
+# ENDPOINT 6: GET PUBLIC HOST PROFILE
+# GET /api/v1/hosts/{host_id}
+# =========================================================
+
+@router.get(
+    "/{host_id}",
+    response_model=HostPublicResponse,
+    summary="Get Public Host Profile",
+    description="Returns public profile and media/rate fields for the specified host profile. This route is public and does not expose the owning user UUID.",
+    responses={200:{"description":"Public host profile returned."},404:{"description":"Host profile not found."},422:{"description":"Host ID is not a UUID."}},
+)
+def get_host_by_id(
+    host_id: UUID = Path(description="UUID of the host profile to retrieve."),
+    db: Session = Depends(get_db),
+):
+    """Retrieve public details for a Host by its ID."""
+
+    host = db.get(Host, host_id)
+
+    if host is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Host not found",
+        )
+
+    return host

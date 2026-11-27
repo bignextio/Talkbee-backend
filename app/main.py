@@ -1,15 +1,156 @@
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
+from fastapi.openapi.docs import (
+    get_swagger_ui_html,
+    get_swagger_ui_oauth2_redirect_html,
+)
+from fastapi.responses import HTMLResponse, JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from app.core.database import engine
+
 from app.api.routes.auth import router as auth_router
+from app.api.routes.host_presence import router as host_presence_router
+from app.api.routes.profile import router as profile_router
+from app.api.routes.support_tickets import router as support_tickets_router
+from app.api.routes.hosts import router as hosts_router
+from app.api.routes.calls import router as calls_router
+from app.api.routes.host_calls import router as host_calls_router
+from app.api.routes.wallet import router as wallet_router
+from app.api.routes.host_earnings import router as host_earnings_router
+from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
+from app.core.redis import RedisConnectionManager
+from app.services.livekit_service import LiveKitService
+from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
 
+logger = logging.getLogger(__name__)
+
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Initialize shared LiveKit and Redis clients for the process lifetime."""
+    try:
+        livekit_service = LiveKitService()
+    except RuntimeError as exc:
+        # Keep the REST API available; only LiveKit-dependent endpoints return 503.
+        logger.warning("LiveKit service is unavailable (%s)", type(exc).__name__)
+        livekit_service = None
+    redis_manager = RedisConnectionManager()
+    cleanup_task = None
+    try:
+        redis_client = await redis_manager.connect()
+        presence_service = PresenceService(redis_client)
+        application.state.livekit_service = livekit_service
+        application.state.redis = redis_client
+        application.state.presence_service = presence_service
+        cleanup_task = asyncio.create_task(presence_service.cleanup_loop())
+        logger.info(
+            "Host presence cleanup task started heartbeat_seconds=%d ttl_seconds=%d reconnect_grace_seconds=%d",
+            getattr(presence_service, "heartbeat_seconds", 0),
+            getattr(presence_service, "ttl_seconds", 0),
+            getattr(presence_service, "reconnect_grace_seconds", 0),
+        )
+        yield
+    finally:
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            await asyncio.gather(cleanup_task, return_exceptions=True)
+        try:
+            await redis_manager.close()
+        finally:
+            if livekit_service is not None:
+                await livekit_service.aclose()
+
+
 app = FastAPI(
-    title="TalkBee API",
-    description="Backend REST API for TalkBee",
-    version="1.0.0"
+    title="TalkBee Backend API",
+    description=(
+        "REST API for TalkBee authentication, profiles, host listings and presence, "
+        "support tickets, audio/video call management, and LiveKit participant tokens. "
+        "Protected routes use the documented Bearer access token unless stated otherwise. "
+        "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
+        "Coin wallet balance/history and host earnings summary endpoints are available; wallet purchases and payouts are not implemented."
+    ),
+    version="1.0.0",
+    openapi_tags=[
+        {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
+        {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
+        {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
+        {"name": "Hosts", "description": "Create and manage host profiles, discover active hosts, and view public host details."},
+        {"name": "Host Presence", "description": "Host online presence, accepting-calls preference, and single-use WebSocket tickets."},
+        {"name": "Host Calls", "description": "Recover active incoming calls assigned to the authenticated host."},
+        {"name": "Calls", "description": "Start, accept, reject, cancel, and authorize access to audio/video calls."},
+        {"name": "LiveKit", "description": "Issue short-lived, room-scoped LiveKit participant tokens for accepted calls."},
+        {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
+        {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
+        {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
+        {"name": "Health", "description": "Service and database readiness checks."},
+        {"name": "General", "description": "General API information."},
+    ],
+    docs_url=None,
+    redoc_url=None,
+    lifespan=lifespan,
 )
 
 
+def _documented_openapi():
+    """Add consistent body/auth notes and localization header to REST operations."""
+    if app.openapi_schema is not None:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+        tags=app.openapi_tags,
+    )
+    for path_item in schema.get("paths", {}).values():
+        for operation in path_item.values():
+            if not isinstance(operation, dict) or "responses" not in operation:
+                continue
+            description = operation.get("description", "").rstrip()
+            if "requestBody" not in operation and "Request body:" not in description:
+                description += "\n\nRequest body: none."
+            if operation.get("security") and "Bearer access token" not in description:
+                description += "\n\nAuthentication: Bearer access token required."
+            operation["description"] = description
+            if operation.get("security") and "401" not in operation["responses"]:
+                operation["responses"]["401"] = {
+                    "description": "Missing, invalid, or expired Bearer access token."
+                }
+            parameters = operation.setdefault("parameters", [])
+            has_language_header = any(
+                parameter.get("in") == "header"
+                and parameter.get("name", "").casefold() == "accept-language"
+                for parameter in parameters
+            )
+            if not has_language_header:
+                parameters.append({
+                    "name": "Accept-Language",
+                    "in": "header",
+                    "required": False,
+                    "description": "Optional response language. Supported values: en, ml, kn, hi, ta, te.",
+                    "schema": {
+                        "type": "string",
+                        "enum": ["en", "ml", "kn", "hi", "ta", "te"],
+                    },
+                    "example": "ml",
+                })
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _documented_openapi
+
+
+# CORS Configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -17,22 +158,324 @@ app.add_middleware(
         "http://127.0.0.1:5500",
         "http://localhost:5501",
         "http://127.0.0.1:5501",
-        ],
+        "http://localhost:3000",
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    #allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
 
 
-# Register authentication endpoints
+# Register API Routers
 app.include_router(auth_router)
+app.include_router(host_presence_router)
+app.include_router(profile_router)
+app.include_router(support_tickets_router)
+app.include_router(hosts_router)
+app.include_router(calls_router)
+app.include_router(host_calls_router)
+app.include_router(wallet_router)
+app.include_router(host_earnings_router)
+app.include_router(livekit_webhooks_router)
 
 
-@app.get("/")
+# Custom Swagger UI
+@app.get("/docs", include_in_schema=False, response_class=HTMLResponse)
+async def custom_swagger_ui():
+
+    swagger_response = get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=f"{app.title} - API Documentation",
+        oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
+        swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
+        swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
+        swagger_ui_parameters={
+            "persistAuthorization": True,
+            "displayRequestDuration": True,
+            "filter": True,
+            "docExpansion": "none",
+        },
+    )
+
+    html = swagger_response.body.decode("utf-8")
+
+    custom_styles = """
+    <style>
+        body {
+            background: #0b1120 !important;
+            transition: background 0.2s ease;
+        }
+
+        body[data-theme="dark"] {
+            background: #0b1120 !important;
+        }
+
+        body[data-theme="dark"] .swagger-ui {
+            color: #e2e8f0;
+        }
+
+        body[data-theme="dark"] .swagger-ui .topbar {
+            background: #111827;
+            border-bottom: 1px solid #263247;
+        }
+
+        body[data-theme="dark"] .swagger-ui .info,
+        body[data-theme="dark"] .swagger-ui .opblock-tag,
+        body[data-theme="dark"] .swagger-ui .opblock .opblock-summary-description,
+        body[data-theme="dark"] .swagger-ui label,
+        body[data-theme="dark"] .swagger-ui p,
+        body[data-theme="dark"] .swagger-ui h1,
+        body[data-theme="dark"] .swagger-ui h2,
+        body[data-theme="dark"] .swagger-ui h3,
+        body[data-theme="dark"] .swagger-ui h4,
+        body[data-theme="dark"] .swagger-ui td,
+        body[data-theme="dark"] .swagger-ui th,
+        body[data-theme="dark"] .swagger-ui .parameter__name,
+        body[data-theme="dark"] .swagger-ui .parameter__type {
+            color: #e2e8f0 !important;
+        }
+
+        body[data-theme="dark"] .swagger-ui .scheme-container,
+        body[data-theme="dark"] .swagger-ui .opblock,
+        body[data-theme="dark"] .swagger-ui section.models {
+            background: #111827;
+            border-color: #334155;
+        }
+
+        body[data-theme="dark"] .swagger-ui .opblock .opblock-section-header {
+            background: #1e293b;
+        }
+
+        body[data-theme="dark"] .swagger-ui input,
+        body[data-theme="dark"] .swagger-ui textarea,
+        body[data-theme="dark"] .swagger-ui select {
+            background: #1e293b;
+            color: #f8fafc;
+            border-color: #475569;
+        }
+
+        body[data-theme="dark"] .swagger-ui .model-box,
+        body[data-theme="dark"] .swagger-ui .model {
+            background: #1e293b;
+        }
+
+        body[data-theme="dark"] .swagger-ui .highlight-code,
+        body[data-theme="dark"] .swagger-ui pre {
+            background: #020617 !important;
+            color: #e2e8f0 !important;
+        }
+
+        body[data-theme="dark"] .swagger-ui .btn {
+            color: #e2e8f0;
+        }
+
+        body[data-theme="dark"] .swagger-ui .response-col_status {
+            color: #e2e8f0;
+        }
+
+        body[data-theme="dark"] .swagger-ui .servers-title,
+        body[data-theme="dark"] .swagger-ui .servers > label {
+            color: #e2e8f0;
+        }
+
+        body[data-theme="dark"] .swagger-ui .model-title,
+        body[data-theme="dark"] .swagger-ui .model-toggle,
+        body[data-theme="dark"] .swagger-ui .prop-type,
+        body[data-theme="dark"] .swagger-ui .prop-format {
+            color: #e2e8f0 !important;
+        }
+
+        body[data-theme="light"] {
+            background: #ffffff !important;
+        }
+
+        body[data-theme="light"] .swagger-ui {
+            color: #1e293b;
+        }
+
+        body[data-theme="light"] .swagger-ui .topbar {
+            background: #172554;
+        }
+
+        #talkbee-theme-toggle {
+            position: fixed;
+            top: 12px;
+            right: 25px;
+            z-index: 99999;
+            padding: 9px 16px;
+            border-radius: 8px;
+            border: 1px solid #475569;
+            background: #1e293b;
+            color: white;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        #talkbee-theme-toggle:hover {
+            opacity: 0.85;
+        }
+
+        #bignext-footer {
+            text-align: center;
+            padding: 25px 15px;
+            margin-top: 40px;
+            border-top: 1px solid #334155;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        #bignext-footer strong {
+            color: #38bdf8;
+        }
+
+        #bignext-footer a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        #bignext-footer a:hover {
+            text-decoration: underline;
+        }
+
+        .swagger-ui .topbar-wrapper img {
+            display: none;
+        }
+
+        .swagger-ui .topbar-wrapper .link:after {
+            content: "TalkBee API";
+            font-size: 20px;
+            font-weight: 700;
+            color: white;
+        }
+    </style>
+
+    <script>
+        (function () {
+            const savedTheme =
+                localStorage.getItem("talkbee-swagger-theme") || "dark";
+
+            document.body.dataset.theme = savedTheme;
+
+            document.addEventListener("DOMContentLoaded", function () {
+
+                const toggle = document.createElement("button");
+                toggle.id = "talkbee-theme-toggle";
+                document.body.appendChild(toggle);
+
+                function updateTheme() {
+                    const current = document.body.dataset.theme;
+
+                    toggle.textContent =
+                        current === "dark"
+                            ? "☀️ Light Mode"
+                            : "🌙 Dark Mode";
+                }
+
+                toggle.addEventListener("click", function () {
+
+                    const nextTheme =
+                        document.body.dataset.theme === "dark"
+                            ? "light"
+                            : "dark";
+
+                    document.body.dataset.theme = nextTheme;
+
+                    localStorage.setItem(
+                        "talkbee-swagger-theme",
+                        nextTheme
+                    );
+
+                    updateTheme();
+                });
+
+                updateTheme();
+
+                const footer = document.createElement("footer");
+
+                footer.id = "bignext-footer";
+
+                footer.innerHTML =
+                    'Built with ❤️ by ' +
+                    '<a href="https://www.bignext.io" ' +
+                    'target="_blank" rel="noopener noreferrer">' +
+                    '<strong>BigNext Technologies</strong></a>' +
+                    ' | Powered by TalkBee';
+
+                document.body.appendChild(footer);
+            });
+        })();
+    </script>
+    """
+
+    html = html.replace("</body>", custom_styles + "</body>")
+
+    return HTMLResponse(
+        content=html,
+        status_code=swagger_response.status_code,
+    )
+
+
+# OAuth2 Redirect
+@app.get(
+    "/docs/oauth2-redirect",
+    include_in_schema=False,
+)
+async def swagger_oauth2_redirect():
+    return get_swagger_ui_oauth2_redirect_html()
+
+
+# Root Endpoint
+@app.get("/", summary="API Welcome", description="Return a basic welcome message to confirm that the TalkBee API root is reachable.", tags=["General"], responses={200: {"description": "API welcome message.", "content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},"example":{"message":"Welcome to TalkBee API"}}}}})
 def home():
     return {"message": "Welcome to TalkBee API"}
 
-@app.get("/health")
+
+# Health and Readiness Check
+@app.get(
+    "/health",
+    tags=["Health"],
+    summary="Check API health and database readiness",
+    description="Checks that the API process can execute a database connectivity query. This endpoint does not require authentication and returns 503 when the database check fails.",
+    responses={
+        200: {
+            "description": "API is reachable and PostgreSQL responded to the readiness query.",
+            "content": {"application/json": {"schema": {"type": "object", "properties": {"status": {"type": "string"}, "service": {"type": "string"}, "checks": {"type": "object"}}, "required": ["status", "service", "checks"]}, "example": {"status": "healthy", "service": "talkbee-backend", "checks": {"api": "healthy", "database": "healthy"}}}},
+        },
+        503: {
+            "description": "PostgreSQL database is unavailable.",
+            "content": {"application/json": {"example": {"status": "unhealthy", "service": "talkbee-backend", "checks": {"api": "healthy", "database": "unhealthy"}}}},
+        }
+    }
+)
 def health_check():
-    return {"status": "healthy"}
+    try:
+        # Check PostgreSQL connectivity
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        # Database is working
+        return {
+            "status": "healthy",
+            "service": "talkbee-backend",
+            "checks": {
+                "api": "healthy",
+                "database": "healthy"
+            }
+        }
+
+    except SQLAlchemyError:
+        # Database is unavailable
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "service": "talkbee-backend",
+                "checks": {
+                    "api": "healthy",
+                    "database": "unhealthy"
+                }
+            }
+        )
