@@ -27,7 +27,9 @@ ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
 def _prepare_call(db: Session, caller: User, payload: StartCallRequest) -> Call:
     try:
-        db.begin()
+        # Authentication may already have started this request-scoped session's
+        # transaction while loading `caller`; use that transaction rather than
+        # attempting to begin a second one.
         db.execute(select(User).where(User.id == caller.id).with_for_update()).scalar_one()
         host = db.execute(select(Host).where(Host.id == payload.host_id).with_for_update()).scalar_one_or_none()
         if not caller.is_active:

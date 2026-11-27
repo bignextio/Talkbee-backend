@@ -1,16 +1,61 @@
 """Schema and registration checks for incoming call APIs."""
 import pytest
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import ValidationError
 from app.main import app
 from app.schemas.call import CallType, StartCallRequest
-from app.services.call_service import _participant_for_call
+from app.services.call_service import _participant_for_call, _prepare_call
+from sqlalchemy.exc import InvalidRequestError
 
 def test_start_call_request_accepts_supported_media_and_uuid():
     request = StartCallRequest.model_validate({"host_id": "11111111-1111-4111-8111-111111111111", "call_type": "audio"})
     assert request.call_type is CallType.AUDIO
+
+
+def test_prepare_call_reuses_transaction_started_by_authentication():
+    caller = SimpleNamespace(id=uuid4(), is_active=True)
+    host_user = SimpleNamespace(id=uuid4(), is_active=True)
+    host = SimpleNamespace(
+        id=uuid4(), user_id=host_user.id, is_active=True,
+        audio_enabled=True, video_enabled=False,
+        audio_coins_per_minute=10, video_coins_per_minute=None,
+    )
+    wallet = SimpleNamespace(balance_coins=100)
+
+    class QueryResult:
+        def __init__(self, value):
+            self.value = value
+
+        def scalar_one(self):
+            return self.value
+
+        def scalar_one_or_none(self):
+            return self.value
+
+    db = MagicMock()
+    db.begin.side_effect = InvalidRequestError(
+        "A transaction is already begun on this Session."
+    )
+    db.execute.side_effect = [
+        QueryResult(caller), QueryResult(host), QueryResult(wallet),
+    ]
+    db.get.return_value = host_user
+    db.scalar.return_value = None
+
+    call = _prepare_call(
+        db,
+        caller,
+        StartCallRequest(host_id=host.id, call_type="audio"),
+    )
+
+    assert call.caller_id == caller.id
+    assert call.host_id == host.id
+    assert call.status == "initiated"
+    db.begin.assert_not_called()
+    db.commit.assert_called_once()
 
 @pytest.mark.parametrize("body", [
     {"host_id": "not-a-uuid", "call_type": "audio"},
