@@ -530,7 +530,7 @@ def test_real_token_service_missing_call(
 
     env = call_environment
 
-    env.db.get.return_value = None
+    env.db.scalar.return_value = None
 
     response = env.client.post(
         f"{CALLS_ENDPOINT}/{CALL_ID}/token",
@@ -543,7 +543,7 @@ def test_real_token_service_missing_call(
         "detail": translate("call.not_found", language),
     }
 
-    env.db.get.assert_called_once()
+    env.db.scalar.assert_called_once()
     env.db.commit.assert_not_called()
 
 

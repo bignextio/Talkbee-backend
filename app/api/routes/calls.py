@@ -9,7 +9,7 @@ from app.core.localization import get_request_language, translate
 from app.core.dependencies import get_current_user, get_livekit_service, get_presence_service
 from app.models.user import User
 from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, CallType, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
-from app.schemas.call_history import CallDetailsResponse, CallHistoryResponse
+from app.schemas.call_history import ActiveCallsResponse, CallDetailsResponse, CallHistoryResponse
 from app.services import call_service
 from app.services import call_history_service
 from app.services.presence_service import PresenceService
@@ -98,6 +98,21 @@ async def get_call_history(
         **result,
         "message": translate("call.history_retrieved_success", language),
     }
+
+@router.get(
+    "/active",
+    response_model=ActiveCallsResponse,
+    response_model_exclude_none=True,
+    summary="Discover My Active Calls",
+    description="Lists initiated, ringing, and accepted calls for the authenticated caller or assigned host, including an inactive host profile. No other user's calls or financial details are returned. Clients must still check the call status before taking action.",
+    responses={200: {"description": "Participant-scoped nonterminal calls."}, 401: {"description": "Authentication required."}},
+)
+async def get_active_calls(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return await run_in_threadpool(call_history_service.get_active_calls, db, current_user)
+
 
 @router.get(
     "/{call_id}",

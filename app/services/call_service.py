@@ -21,6 +21,7 @@ from app.schemas.call import CallEndReason, CallType, RejectCallRequest, StartCa
 from app.services.presence_service import PresenceConflict, PresenceService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import enqueue_call_cleanup
+from app.services.call_reconnect_service import expire_reconnect_grace
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -245,6 +246,10 @@ def _end_call(db: Session, call_id: uuid.UUID, user: User, reason: CallEndReason
         if reason is not CallEndReason.USER_ENDED:
             raise LocalizedHTTPException(403, "call.reserved_termination_reason")
 
+        if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
+            result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
+            db.commit()
+            return result
         if call.status == "ended":
             result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
             db.rollback()
@@ -304,7 +309,7 @@ async def end_call(
     }}
 
 def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
-    call = db.get(Call, call_id)
+    call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
     if call is None:
         raise LocalizedHTTPException(404, "call.not_found")
     role = None
@@ -316,7 +321,9 @@ def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
             role = "host"
     if role is None:
         raise LocalizedHTTPException(403, "call.not_participant")
-    if call.status != "accepted":
+    if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
+        db.commit()
+    if call.status != "accepted" or call.termination_requested_at is not None:
         raise LocalizedHTTPException(409, "call.not_accepted")
     if call.call_type not in {"audio", "video"}:
         raise LocalizedHTTPException(422, "call.invalid_media_type")
