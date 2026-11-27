@@ -20,6 +20,7 @@ from app.schemas.call import CallEndReason, CallType, RejectCallRequest, StartCa
 from app.services.presence_service import PresenceConflict, PresenceService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import enqueue_call_cleanup
+from app.services.call_reconnect_service import expire_reconnect_grace
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -238,6 +239,10 @@ def _end_call(db: Session, call_id: uuid.UUID, user: User, reason: CallEndReason
         if reason is not CallEndReason.USER_ENDED:
             raise HTTPException(403, "This termination reason is reserved for trusted system actions")
 
+        if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
+            result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
+            db.commit()
+            return result
         if call.status == "ended":
             result = (call.id, call.status, call.duration_seconds, call.ended_at, call.host_id)
             db.rollback()
@@ -291,7 +296,7 @@ async def end_call(
     }}
 
 def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
-    call = db.get(Call, call_id)
+    call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
     if call is None:
         raise HTTPException(404, "Call not found")
     role = None
@@ -303,7 +308,9 @@ def _participant_for_call(db: Session, call_id: uuid.UUID, user: User):
             role = "host"
     if role is None:
         raise HTTPException(403, "You are not a participant in this call")
-    if call.status != "accepted":
+    if expire_reconnect_grace(db, call, datetime.now(timezone.utc)):
+        db.commit()
+    if call.status != "accepted" or call.termination_requested_at is not None:
         raise HTTPException(409, "Call is not accepted or is no longer available")
     if call.call_type not in {"audio", "video"}:
         raise HTTPException(422, "Call has an invalid media type")

@@ -48,7 +48,7 @@ def _persist_terminal_state(call_id: uuid.UUID):
                 )
                 call.updated_at = now
 
-            if call.status == "ended":
+            if call.status in {"ended", "failed"}:
                 existing = db.scalars(select(OutboxEvent).where(
                     OutboxEvent.event_type == "call_ended",
                     OutboxEvent.aggregate_id == call.id,

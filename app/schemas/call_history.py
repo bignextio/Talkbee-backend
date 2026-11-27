@@ -65,6 +65,17 @@ class CallHistoryResponse(BaseModel):
     data: CallHistoryData
 
 
+class ActiveCallsResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "success": True,
+        "message": "Active calls retrieved successfully",
+        "data": [],
+    }]})
+    success: bool = True
+    message: str
+    data: list[CallHistoryItem]
+
+
 class CallFinancialTransaction(BaseModel):
     transaction_type: str
     amount_coins: int

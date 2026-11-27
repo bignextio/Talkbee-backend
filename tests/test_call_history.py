@@ -6,13 +6,17 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import Session
 
 from app.models import Call, Host, User, Wallet
+from app.core.database import get_db
+from app.core.dependencies import get_current_user
+from app.main import app
 from app.models.host_earning import HostEarning
 from app.models.wallet_transaction import WalletTransaction
-from app.services.call_history_service import _display_status, get_call_details, get_call_history
+from app.services.call_history_service import _display_status, get_active_calls, get_call_details, get_call_history
 
 
 @pytest.mark.parametrize(("status", "failure", "expected"), [
@@ -151,3 +155,47 @@ def test_postgres_details_are_private_and_return_only_viewers_ledger(db):
     with pytest.raises(HTTPException) as error:
         get_call_details(db, caller, uuid4())
     assert error.value.status_code == 404
+
+
+def test_postgres_active_calls_are_scoped_for_both_participants_even_if_host_inactive(db):
+    caller, host_user, host = make_parties(db)
+    active = make_call(db, caller, host, status="accepted")
+    make_call(db, caller, host, status="ended")
+    other_caller, other_host_user, other_host = make_parties(db)
+    make_call(db, other_caller, other_host, status="ringing")
+    host.is_active = False
+    db.flush()
+
+    caller_items = get_active_calls(db, caller)["data"]
+    host_items = get_active_calls(db, host_user)["data"]
+    assert [item.id for item in caller_items] == [active.id]
+    assert [item.id for item in host_items] == [active.id]
+    assert caller_items[0].participant.role == "host"
+    assert host_items[0].participant.role == "caller"
+    assert caller_items[0].host_earnings_coins is None
+    assert host_items[0].coins_charged is None
+    assert get_active_calls(db, other_host_user)["data"][0].id != active.id
+    outsider = User(email=f"active-outsider-{uuid4().hex}@example.com")
+    db.add(outsider)
+    db.flush()
+    assert get_active_calls(db, outsider)["data"] == []
+
+
+def test_postgres_active_calls_endpoint_is_authenticated_and_scoped(db):
+    caller, host_user, host = make_parties(db)
+    call = make_call(db, caller, host, status="accepted")
+    outsider, _other_host_user, _other_host = make_parties(db)
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+        assert client.get("/api/v1/calls/active").status_code == 401
+        for user, role in ((caller, "host"), (host_user, "caller")):
+            app.dependency_overrides[get_current_user] = lambda user=user: user
+            response = client.get("/api/v1/calls/active")
+            assert response.status_code == 200
+            assert [item["id"] for item in response.json()["data"]] == [str(call.id)]
+            assert response.json()["data"][0]["participant"]["role"] == role
+        app.dependency_overrides[get_current_user] = lambda: outsider
+        assert client.get("/api/v1/calls/active").json()["data"] == []
+    finally:
+        app.dependency_overrides.clear()

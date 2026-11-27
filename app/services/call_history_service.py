@@ -200,3 +200,21 @@ def get_call_details(db: Session, current_user: User, call_id: UUID) -> dict:
 
     details = CallDetailsData(**item, financial_transactions=transactions)
     return {"success": True, "message": "Call details retrieved successfully", "data": details}
+
+
+def get_active_calls(db: Session, current_user: User) -> dict:
+    """Discover nonterminal calls owned by either participant."""
+    rows = db.execute(
+        _base_query()
+        .where(
+            or_(Call.caller_id == current_user.id, Host.user_id == current_user.id),
+            Call.status.in_(("initiated", "ringing", "accepted")),
+        )
+        .order_by(Call.created_at.desc(), Call.id.desc())
+    ).all()
+    return {
+        "success": True,
+        "message": "Active calls retrieved successfully",
+        "data": [_item(call, host, host_user, caller, current_user.id)
+                 for call, host, host_user, caller in rows],
+    }

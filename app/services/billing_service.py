@@ -14,6 +14,7 @@ from app.models.wallet_transaction import WalletTransaction
 from app.services.host_earnings_service import record_interval_earning
 from app.services.wallet_service import get_wallet_for_update, record_locked_wallet_change
 from app.services.call_termination_service import enqueue_call_cleanup
+from app.services.call_reconnect_service import expire_reconnect_grace
 
 
 def calculate_call_charge(coins_per_minute: int) -> dict[str, int]:
@@ -69,6 +70,9 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
         if call is None:
             db.rollback()
             return "not_billable"
+        if expire_reconnect_grace(db, call, trusted_now):
+            db.commit()
+            return "termination_pending"
         if call.termination_requested_at is not None and call.termination_completed_at is None:
             db.rollback()
             return "termination_pending"
@@ -129,4 +133,3 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
     except Exception:
         db.rollback()
         raise
-
