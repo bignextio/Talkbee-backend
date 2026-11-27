@@ -1,8 +1,13 @@
 
 """Application-scoped asynchronous Redis connection management."""
 
+import logging
+from urllib.parse import urlsplit
+
 from redis.asyncio import Redis
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class RedisConnectionManager:
@@ -50,6 +55,21 @@ class RedisConnectionManager:
             )
 
             await client.ping()
+            info = await client.info("server")
+            parsed = urlsplit(self._redis_url)
+            database = parsed.path.lstrip("/") or "0"
+            logger.info(
+                "Redis initialized scheme=%s host=%s port=%s db=%s "
+                "tls=%s ssl_verify=%s server=%s version=%s",
+                parsed.scheme,
+                parsed.hostname or "unix-socket",
+                parsed.port or (6380 if parsed.scheme == "rediss" else 6379),
+                database,
+                parsed.scheme == "rediss",
+                not settings.REDIS_DISABLE_SSL_VERIFY,
+                info.get("run_id", "unknown"),
+                info.get("redis_version", "unknown"),
+            )
 
         except Exception as exc:
             if client is not None:
@@ -58,8 +78,9 @@ class RedisConnectionManager:
                 except Exception:
                     pass
 
+            logger.error("Redis initialization failed error=%s", type(exc).__name__)
             raise RuntimeError(
-                f"Unable to connect to Redis: {type(exc).__name__}: {exc}"
+                f"Unable to connect to configured Redis service ({type(exc).__name__})"
             ) from exc
 
         self.client = client

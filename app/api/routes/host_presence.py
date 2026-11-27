@@ -287,6 +287,7 @@ async def host_presence_websocket(
     registered = False
     try:
         await websocket.accept()
+        logger.info("WebSocket connected: user_id=%s", user_id)
         pubsub = await presence.subscribe_host_events(host_id)
         current = await presence.register_connection(host_id, user_id, connection_id)
         registered = True
@@ -413,6 +414,7 @@ async def host_presence_websocket(
         logger.warning("Host presence WebSocket ended (%s)", type(exc).__name__)
         await _close_socket(websocket, 1011, "Presence connection failed")
     finally:
+        logger.info("WebSocket disconnected: user_id=%s", user_id)
         if pubsub is not None:
             try:
                 await pubsub.unsubscribe()
