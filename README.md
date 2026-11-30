@@ -21,6 +21,14 @@ restarting processes:
 - `python -m app.workers.call_billing_worker` for billing, reconnect expiry, and reconciliation.
 - `python -m app.workers.outbox_worker` for notifications and room cleanup.
 
+Set `LIVEKIT_URL=wss://livekit.appmaker24.com` in the API and worker deployment
+environment. Process environment variables override the local `.env`; update
+deployment secrets or service definitions as applicable, and restart all
+processes after changing them. The participant-token API returns this configured
+URL to both callers and hosts. Keep the public TLS reverse proxy configured for
+WebSocket upgrades to LiveKit and verify an authenticated room join; an
+unauthenticated HTTP response alone does not confirm the upgrade or media flow.
+
 The billing worker scans eligible calls in pages; each scan includes calls
 created up to its start time. Calls becoming eligible after their position
 was scanned are picked up on a subsequent cycle.

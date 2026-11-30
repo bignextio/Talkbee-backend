@@ -140,6 +140,22 @@ def test_failed_room_cleanup_is_retried_without_duplicate_notifications(call_fac
         assert count == 2
 
 
+def test_close_call_room_does_not_delete_an_active_call_room(call_factory):
+    sessions, (call_id, _room) = call_factory
+    livekit = type("LiveKit", (), {"delete_room": AsyncMock()})()
+    asyncio.run(call_termination_service.close_call_room(call_id, livekit))
+    livekit.delete_room.assert_not_awaited()
+
+
+def test_close_call_room_deletes_only_a_terminal_call_room(call_factory):
+    sessions, (call_id, _room) = call_factory
+    with sessions.begin() as db:
+        db.get(Call, call_id).status = "failed"
+    livekit = type("LiveKit", (), {"delete_room": AsyncMock(return_value=True)})()
+    asyncio.run(call_termination_service.close_call_room(call_id, livekit))
+    livekit.delete_room.assert_awaited_once()
+
+
 def prepare_reconnect(call_factory):
     sessions, (call_id, room) = call_factory
     with sessions.begin() as db:
