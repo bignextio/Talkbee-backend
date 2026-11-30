@@ -58,7 +58,7 @@ def test_token_can_disable_publishing(service):
 
 @pytest.mark.parametrize(
     ("call_type", "sources"),
-    [("audio", ["MICROPHONE"]), ("video", ["MICROPHONE", "CAMERA"])],
+    [("audio", ["microphone"]), ("video", ["microphone", "camera"])],
 )
 def test_call_token_has_restricted_media_grants(service, call_type, sources):
     token = service.generate_participant_token(
