@@ -7,6 +7,8 @@ Run the FastAPI application and open `/docs` for the REST API reference. WebSock
 
 Referral endpoints, signup attribution, configurable qualification rules, and test instructions are documented in [docs/referrals-api.md](docs/referrals-api.md).
 
+Post-call host ratings, public review summaries, profile integration, and verification are documented in [docs/host-ratings-api.md](docs/host-ratings-api.md).
+
 Authenticated participants can discover their initiated, ringing, and accepted
 calls using `GET /api/v1/calls/active`, including calls assigned to a host
 profile that has since become inactive. This endpoint reports current backend

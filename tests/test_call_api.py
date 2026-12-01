@@ -112,8 +112,13 @@ def test_participant_token_endpoint_returns_configured_livekit_url(
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
     monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
     monkeypatch.setitem(app.dependency_overrides, get_livekit_service, lambda: livekit)
-    with TestClient(app) as client:
+    # This route test overrides all services; application startup would try to
+    # connect to real Redis/LiveKit, which are outside the behavior under test.
+    client = TestClient(app)
+    try:
         response = client.post(f"/api/v1/calls/{call_id}/token")
+    finally:
+        client.close()
 
     assert response.status_code == 200
     data = response.json()["data"]
