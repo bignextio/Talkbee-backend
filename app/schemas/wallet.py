@@ -1,7 +1,8 @@
 """Authenticated wallet and earnings responses."""
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
+from decimal import Decimal
 
 
 class WalletBalanceData(BaseModel):
@@ -42,3 +43,77 @@ class HostEarningsResponse(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"total_earned_coins": 1500, "available_coins": 1200, "pending_coins": 300}}]})
     success: bool = True
     data: HostEarningsData
+
+class CoinPackageData(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    description: str
+    coin_amount: int
+    bonus_coins: int
+    price: Decimal
+    currency: str
+    is_popular: bool
+
+    @computed_field
+    @property
+    def total_coins(self) -> int:
+        return self.coin_amount + self.bonus_coins
+
+    @field_serializer("price", when_used="json")
+    def serialize_price(self, value: Decimal) -> float:
+        return float(value)
+
+
+_PACKAGE_EXAMPLE = {
+    "id": "55555555-5555-4555-8555-555555555555", "name": "Starter",
+    "description": "Starter coin package", "coin_amount": 100, "bonus_coins": 0,
+    "total_coins": 100, "price": 49.0, "currency": "INR", "is_popular": False,
+}
+
+
+class CoinPackageListResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "success": True, "message": "Coin packages retrieved successfully", "data": [_PACKAGE_EXAMPLE],
+    }]})
+    success: bool = True
+    message: str
+    data: list[CoinPackageData]
+
+
+class CoinPackageResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "success": True, "message": "Coin package retrieved successfully", "data": _PACKAGE_EXAMPLE,
+    }]})
+    success: bool = True
+    message: str
+    data: CoinPackageData
+
+
+class CoinPurchaseCreate(BaseModel):
+    model_config = ConfigDict(
+        extra="ignore",
+        json_schema_extra={"examples": [{"package_id": "55555555-5555-4555-8555-555555555555"}]},
+    )
+    package_id: UUID = Field(description="Active coin package to purchase. Pricing and coin quantities come from the database.")
+
+
+class CoinPurchaseData(BaseModel):
+    purchase_id: UUID
+    purchase_reference: str
+    payment_status: str
+    package: CoinPackageData
+
+
+class CoinPurchaseResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "success": True, "message": "Coin purchase initiated successfully", "data": {
+            "purchase_id": "66666666-6666-4666-8666-666666666666",
+            "purchase_reference": "TB-66666666666646668666666666666666",
+            "payment_status": "pending", "package": _PACKAGE_EXAMPLE,
+        },
+    }]})
+    success: bool = True
+    message: str
+    data: CoinPurchaseData
