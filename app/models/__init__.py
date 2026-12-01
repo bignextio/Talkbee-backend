@@ -9,8 +9,10 @@ from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.models.support_ticket import SupportTicket, SupportTicketSubject
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.referral import ReferralCode, Referral, ReferralReward
 
 __all__ = [
+    "ReferralCode", "Referral", "ReferralReward",
     "User",
     "Host",
     "Call",

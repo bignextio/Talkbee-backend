@@ -31,6 +31,7 @@ from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
+from app.api.routes.referrals import router as referrals_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
@@ -89,6 +90,7 @@ app = FastAPI(
     ),
     version="1.0.0",
     openapi_tags=[
+        {"name": "Referrals", "description": "Referral codes, attribution, statistics, history, and wallet bonus rewards."},
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
         {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
@@ -205,6 +207,7 @@ app.include_router(hosts_router)
 app.include_router(calls_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_router)
+app.include_router(referrals_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 
