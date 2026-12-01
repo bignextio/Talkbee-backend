@@ -63,6 +63,10 @@ class User(Base):
     )
 
     # BIGNEXT-40: Multi-language support
+    referral_claim_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
     preferred_language: Mapped[str] = mapped_column(
         String(10),
         nullable=False,

@@ -3,7 +3,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +15,8 @@ from app.core.security import (
     decode_refresh_token,
 )
 from app.models.user import User
+from app.schemas.referral import ReferralCodeRequest
+from app.services.referral_service import claim_referral
 from app.schemas.refresh_token import RefreshTokenRequest, RefreshTokenResponse
 from app.services.google_auth import verify_google_token
 from app.services.google_user_service import (
@@ -53,6 +55,12 @@ class GoogleLoginRequest(BaseModel):
     id_token: str = Field(
         description="Google ID token obtained by the client from Google Sign-In."
     )
+    referral_code: str | None = Field(default=None, description="Optional referral code, attributed only when creating a new account. Existing accounts cannot claim at login.")
+
+    @field_validator("referral_code")
+    @classmethod
+    def validate_referral_code(cls, value):
+        return ReferralCodeRequest(referral_code=value).referral_code if value is not None else None
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -578,6 +586,11 @@ def google_login(
             google_user,
         )
 
+        if request.referral_code is not None:
+            if not is_new_user:
+                raise HTTPException(403, "Existing accounts cannot claim a referral during login")
+            claim_referral(db, user.id, request.referral_code)
+
         access_token = create_access_token(
             user.id
         )
@@ -589,6 +602,10 @@ def google_login(
 
         db.commit()
         db.refresh(user)
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except GoogleAccountConflictError:
         db.rollback()

@@ -15,6 +15,7 @@ from app.services.host_earnings_service import record_interval_earning
 from app.services.wallet_service import get_wallet_for_update, record_locked_wallet_change
 from app.services.call_termination_service import enqueue_call_cleanup
 from app.services.call_reconnect_service import expire_reconnect_grace
+from app.services.referral_service import reward_qualified_call
 
 
 def calculate_call_charge(coins_per_minute: int) -> dict[str, int]:
@@ -93,6 +94,8 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
         if scheduled_at > upper_bound:
             if call.status == "ended" and call.billing_reconciled_at is None:
                 call.billing_reconciled_at = trusted_now
+                db.flush()
+                reward_qualified_call(db, call.id)
                 db.commit()
             else:
                 db.rollback()
