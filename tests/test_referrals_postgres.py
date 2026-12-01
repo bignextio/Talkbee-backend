@@ -206,7 +206,7 @@ def test_all_routes_require_valid_jwt(api, path, credential):
         auth = {"Authorization": f"Bearer {token}"}
     response = (client.post(path, json={"referral_code": code_for(db, referrer).referral_code}, headers=auth)
                 if path.endswith(("validate", "claim")) else client.get(path, headers=auth))
-    assert response.status_code == 401
+    assert response.status_code == (403 if credential == "inactive" else 401)
 
 
 def test_reward_credits_both_wallets_once_and_links_history(api):

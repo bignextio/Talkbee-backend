@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "उपयोगकर्ता प्रोफ़ाइल सफलतापूर्वक प्राप्त हुई",
     "auth.login_success": "लॉगिन सफल हुआ",
     "auth.registration_success": "पंजीकरण सफल हुआ",
     "auth.logout_success": "सफलतापूर्वक लॉग आउट हो गया",

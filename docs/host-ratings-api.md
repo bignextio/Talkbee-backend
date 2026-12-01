@@ -34,8 +34,8 @@ information is not returned. There is no rating-edit or delete API in this task.
 
 | Status | Meaning |
 | --- | --- |
-| 401 | Missing, invalid, expired or non-access JWT; inactive/unknown user |
-| 403 | Authenticated account did not initiate the call, including the host |
+| 401 | Missing, invalid, expired or non-access JWT; unknown user |
+| 403 | Inactive account, or authenticated account did not initiate the call, including the host |
 | 404 | Call does not exist |
 | 409 | Call is ineligible or has already been rated |
 | 422 | Invalid UUID, rating, review type or unexpected fields |
