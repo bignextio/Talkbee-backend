@@ -187,7 +187,7 @@ def test_submissions_require_valid_access_jwt(api, credential):
     db.commit()
     headers = {} if credential == "missing" else {"Authorization": f"Bearer {token}"}
     response = client.post(f"/api/v1/calls/{call.id}/rating", headers=headers, json={"rating": 5})
-    assert response.status_code == 401
+    assert response.status_code == (403 if credential == "inactive" else 401)
 
 
 @pytest.mark.parametrize(("value", "expected"), [("missing", 404), ("malformed", 422)])

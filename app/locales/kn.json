@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "ಬಳಕೆದಾರರ ಪ್ರೊಫೈಲ್ ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ",
     "auth.login_success": "ಲಾಗಿನ್ ಯಶಸ್ವಿಯಾಗಿದೆ",
     "auth.registration_success": "ನೋಂದಣಿ ಯಶಸ್ವಿಯಾಗಿದೆ",
     "auth.logout_success": "ಯಶಸ್ವಿಯಾಗಿ ಲಾಗ್ ಔಟ್ ಆಗಿದೆ",

@@ -222,5 +222,5 @@ def test_all_package_endpoints_require_valid_access_jwt(api, operation, credenti
     else:
         path = "/api/v1/wallet/packages" + (f"/{packages[0].id}" if operation == "details" else "")
         response = client.get(path, headers=headers)
-    assert response.status_code == 401
+    assert response.status_code == (403 if credential == "inactive_user" else 401)
     assert db.scalars(select(CoinPurchase)).all() == []

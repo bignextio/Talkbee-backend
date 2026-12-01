@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "பயனர் சுயவிவரம் வெற்றிகரமாக பெறப்பட்டது",
     "auth.login_success": "உள்நுழைவு வெற்றிகரமாக முடிந்தது",
     "auth.registration_success": "பதிவு வெற்றிகரமாக முடிந்தது",
     "auth.logout_success": "வெற்றிகரமாக வெளியேறிவிட்டீர்கள்",

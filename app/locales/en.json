@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "User profile retrieved successfully",
     "auth.login_success": "Login successful",
     "auth.registration_success": "Registration successful",
     "auth.logout_success": "Logged out successfully",

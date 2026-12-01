@@ -3,6 +3,8 @@ Backend service for TalkBee
 
 ## API documentation
 
+Authenticated dashboard profiles, wallet and host summaries, response changes, and verification are documented in [docs/account-profile-api.md](docs/account-profile-api.md).
+
 Run the FastAPI application and open `/docs` for the REST API reference. WebSocket connection, authentication, and event details are documented in [docs/websocket-api.md](docs/websocket-api.md).
 
 Referral endpoints, signup attribution, configurable qualification rules, and test instructions are documented in [docs/referrals-api.md](docs/referrals-api.md).
