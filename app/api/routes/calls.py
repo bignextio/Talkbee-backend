@@ -1,7 +1,9 @@
 """Call initiation and host incoming-call actions."""
 from datetime import datetime
+import logging
 from uuid import UUID
-from fastapi import APIRouter, Depends, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
@@ -10,12 +12,48 @@ from app.core.dependencies import get_current_user, get_livekit_service, get_pre
 from app.models.user import User
 from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, CallType, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
 from app.schemas.call_history import ActiveCallsResponse, CallDetailsResponse, CallHistoryResponse
+from app.schemas.host_rating import HostRatingCreate, HostRatingResponse
+from app.services.host_rating_service import submit_host_rating
 from app.services import call_service
 from app.services import call_history_service
 from app.services.presence_service import PresenceService
 from app.services.livekit_service import LiveKitService
 
 router = APIRouter(prefix="/api/v1/calls", tags=["Calls"])
+logger = logging.getLogger(__name__)
+
+
+@router.post(
+    "/{call_id}/rating", response_model=HostRatingResponse, status_code=201,
+    summary="Rate a Host After a Call",
+    description="Saves one 1–5 star rating and optional review from the authenticated caller after a connected audio/video call has ended. The caller and host come from stored call ownership. Incomplete, failed, missed, rejected, cancelled and previously rated calls are rejected. Requires a Bearer access token.",
+    responses={401: {"description": "Authentication required."}, 403: {"description": "Only the initiating caller may submit."},
+               404: {"description": "Call not found."}, 409: {"description": "Call is ineligible or already rated."},
+               422: {"description": "Invalid UUID, rating, review or extra fields."}, 503: {"description": "Rating storage unavailable."}},
+)
+def rate_call(
+    payload: HostRatingCreate,
+    call_id: UUID = Path(description="UUID of the completed call initiated by the authenticated user."),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    try:
+        rating = submit_host_rating(db, current_user.id, call_id, payload)
+        response = HostRatingResponse(data=rating)
+        db.commit()
+        return response
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == "uq_host_ratings_call_id":
+            raise HTTPException(409, "This call has already been rated") from exc
+        logger.warning("Rating submission failed (%s)", type(exc).__name__)
+        raise HTTPException(503, "Rating storage is temporarily unavailable") from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Rating submission failed (%s)", type(exc).__name__)
+        raise HTTPException(503, "Rating storage is temporarily unavailable") from exc
 
 @router.post("/start", response_model=StartCallResponse, status_code=status.HTTP_201_CREATED, summary="Start Audio or Video Call", responses={400:{"description":"Caller or host is ineligible, media/rate is not configured, or balance is insufficient."},401:{"description":"Authentication required."},404:{"description":"Host profile not found."},409:{"description":"Host is unavailable or caller/host already has an active call."},422:{"description":"Invalid request body."},503:{"description":"Host presence service is unavailable."}}, description="Starts a call for the authenticated caller using the requested host profile and media type. The backend checks account state, Redis host availability, media support, configured per-minute rate, wallet eligibility, and active-call conflicts. It reserves the host and commits the call with a durable incoming-call event. No coins are deducted and no LiveKit token is issued; after the host accepts, each participant requests a token from the token endpoint.")
 async def start_call(payload: StartCallRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db), presence: PresenceService = Depends(get_presence_service), language: str = Depends(get_request_language)):
