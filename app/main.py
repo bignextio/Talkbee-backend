@@ -85,7 +85,7 @@ app = FastAPI(
         "support tickets, audio/video call management, and LiveKit participant tokens. "
         "Protected routes use the documented Bearer access token unless stated otherwise. "
         "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
-        "Coin wallet balance/history and host earnings summary endpoints are available; wallet purchases and payouts are not implemented."
+        "Coin wallet balance/history, coin package browsing, pending purchase initiation, and host earnings summary endpoints are available. Payment processing and payouts are not implemented."
     ),
     version="1.0.0",
     openapi_tags=[
