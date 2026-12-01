@@ -137,5 +137,20 @@
     "http.not_found": "கண்டுபிடிக்க முடியவில்லை",
     "http.method_not_allowed": "இந்த HTTP முறை அனுமதிக்கப்படவில்லை",
     "common.welcome": "TalkBee API-க்கு வரவேற்கிறோம்",
-    "wallet.balance_unavailable": "வாலட் இருப்பு தற்காலிகமாக கிடைக்கவில்லை"
+    "wallet.balance_unavailable": "வாலட் இருப்பு தற்காலிகமாக கிடைக்கவில்லை",
+    "referral.code_retrieved_success": "பரிந்துரை குறியீடு வெற்றிகரமாகப் பெறப்பட்டது",
+    "referral.stats_retrieved_success": "பரிந்துரை புள்ளிவிவரங்கள் வெற்றிகரமாகப் பெறப்பட்டன",
+    "referral.history_retrieved_success": "பரிந்துரை வரலாறு வெற்றிகரமாகப் பெறப்பட்டது",
+    "referral.code_valid": "பரிந்துரை குறியீடு செல்லுபடியாகும்",
+    "referral.code_invalid": "பரிந்துரை குறியீடு செல்லுபடியாகாது",
+    "referral.user_not_found": "பரிந்துரை பயனர் கிடைக்கவில்லை",
+    "referral.user_inactive": "பயனர் பரிந்துரைகளுக்குத் தகுதியற்றவர்",
+    "referral.code_retrieve_failed": "பரிந்துரை குறியீட்டைப் பெற முடியவில்லை",
+    "referral.stats_retrieve_failed": "பரிந்துரை புள்ளிவிவரங்களைப் பெற முடியவில்லை",
+    "referral.history_retrieve_failed": "பரிந்துரை வரலாற்றைப் பெற முடியவில்லை",
+    "referral.validation_failed": "பரிந்துரை குறியீட்டைச் சரிபார்க்க முடியவில்லை",
+    "referral.claim_invalid_code": "பரிந்துரை குறியீடு செல்லுபடியாகாது அல்லது செயலற்றுள்ளது.",
+    "referral.claim_self_referral": "உங்கள் சொந்த பரிந்துரை குறியீட்டை பயன்படுத்த முடியாது.",
+    "referral.claim_already_claimed": "ஒரு பரிந்துரை ஏற்கனவே கோரப்பட்டுள்ளது.",
+    "referral.claim_not_eligible": "புதிதாகப் பதிவு செய்த பயனர்கள் மட்டுமே பரிந்துரைகளைக் கோர முடியும்."
 }

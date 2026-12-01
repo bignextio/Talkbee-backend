@@ -137,5 +137,20 @@
     "http.not_found": "Not Found",
     "http.method_not_allowed": "Method Not Allowed",
     "common.welcome": "Welcome to TalkBee API",
-    "wallet.balance_unavailable": "Wallet balance is temporarily unavailable"
+    "wallet.balance_unavailable": "Wallet balance is temporarily unavailable",
+    "referral.code_retrieved_success": "Referral code retrieved successfully",
+    "referral.stats_retrieved_success": "Referral statistics retrieved successfully",
+    "referral.history_retrieved_success": "Referral history retrieved successfully",
+    "referral.code_valid": "Referral code is valid",
+    "referral.code_invalid": "Referral code is invalid",
+    "referral.user_not_found": "Referral user does not exist",
+    "referral.user_inactive": "User is not eligible for referrals",
+    "referral.code_retrieve_failed": "Unable to retrieve referral code",
+    "referral.stats_retrieve_failed": "Unable to retrieve referral statistics",
+    "referral.history_retrieve_failed": "Unable to retrieve referral history",
+    "referral.validation_failed": "Unable to validate referral code",
+    "referral.claim_invalid_code": "Invalid or inactive referral code.",
+    "referral.claim_self_referral": "You cannot claim your own referral code.",
+    "referral.claim_already_claimed": "A referral has already been claimed.",
+    "referral.claim_not_eligible": "Only newly registered users can claim referrals."
 }

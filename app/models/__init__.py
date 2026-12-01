@@ -8,6 +8,11 @@ from app.models.host_earning import HostEarning
 from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.models.support_ticket import SupportTicket, SupportTicketSubject
 
+# BIGNEXT-52: Referral management and rewards
+from app.models.referral_code import ReferralCode
+from app.models.referral import Referral
+from app.models.referral_reward import ReferralReward
+
 __all__ = [
     "User",
     "Host",
@@ -19,4 +24,7 @@ __all__ = [
     "LiveKitWebhookEvent",
     "SupportTicket",
     "SupportTicketSubject",
+    "ReferralCode",
+    "Referral",
+    "ReferralReward",
 ]

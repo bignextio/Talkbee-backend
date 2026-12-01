@@ -137,5 +137,20 @@
     "http.not_found": "కనుగొనబడలేదు",
     "http.method_not_allowed": "ఈ HTTP పద్ధతి అనుమతించబడదు",
     "common.welcome": "TalkBee APIకి స్వాగతం",
-    "wallet.balance_unavailable": "వాలెట్ బ్యాలెన్స్ తాత్కాలికంగా అందుబాటులో లేదు"
+    "wallet.balance_unavailable": "వాలెట్ బ్యాలెన్స్ తాత్కాలికంగా అందుబాటులో లేదు",
+    "referral.code_retrieved_success": "రెఫరల్ కోడ్ విజయవంతంగా పొందబడింది",
+    "referral.stats_retrieved_success": "రెఫరల్ గణాంకాలు విజయవంతంగా పొందబడ్డాయి",
+    "referral.history_retrieved_success": "రెఫరల్ చరిత్ర విజయవంతంగా పొందబడింది",
+    "referral.code_valid": "రెఫరల్ కోడ్ చెల్లుబాటు అవుతుంది",
+    "referral.code_invalid": "రెఫరల్ కోడ్ చెల్లదు",
+    "referral.user_not_found": "రెఫరల్ వినియోగదారు కనుగొనబడలేదు",
+    "referral.user_inactive": "వినియోగదారు రెఫరల్స్‌కు అర్హులు కాదు",
+    "referral.code_retrieve_failed": "రెఫరల్ కోడ్ పొందడం సాధ్యపడలేదు",
+    "referral.stats_retrieve_failed": "రెఫరల్ గణాంకాలను పొందడం సాధ్యపడలేదు",
+    "referral.history_retrieve_failed": "రెఫరల్ చరిత్రను పొందడం సాధ్యపడలేదు",
+    "referral.validation_failed": "రెఫరల్ కోడ్‌ను ధృవీకరించడం సాధ్యపడలేదు",
+    "referral.claim_invalid_code": "రెఫరల్ కోడ్ చెల్లదు లేదా క్రియాశీలంగా లేదు.",
+    "referral.claim_self_referral": "మీ స్వంత రెఫరల్ కోడ్‌ను ఉపయోగించలేరు.",
+    "referral.claim_already_claimed": "రెఫరల్ ఇప్పటికే క్లెయిమ్ చేయబడింది.",
+    "referral.claim_not_eligible": "కొత్తగా నమోదు చేసుకున్న వినియోగదారులు మాత్రమే రెఫరల్స్‌ను క్లెయిమ్ చేయగలరు."
 }

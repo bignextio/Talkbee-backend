@@ -137,5 +137,20 @@
     "http.not_found": "नहीं मिला",
     "http.method_not_allowed": "इस HTTP विधि की अनुमति नहीं है",
     "common.welcome": "TalkBee API में आपका स्वागत है",
-    "wallet.balance_unavailable": "वॉलेट बैलेंस अस्थायी रूप से उपलब्ध नहीं है"
+    "wallet.balance_unavailable": "वॉलेट बैलेंस अस्थायी रूप से उपलब्ध नहीं है",
+    "referral.code_retrieved_success": "रेफरल कोड सफलतापूर्वक प्राप्त हुआ",
+    "referral.stats_retrieved_success": "रेफरल आँकड़े सफलतापूर्वक प्राप्त हुए",
+    "referral.history_retrieved_success": "रेफरल इतिहास सफलतापूर्वक प्राप्त हुआ",
+    "referral.code_valid": "रेफरल कोड मान्य है",
+    "referral.code_invalid": "रेफरल कोड अमान्य है",
+    "referral.user_not_found": "रेफरल उपयोगकर्ता नहीं मिला",
+    "referral.user_inactive": "उपयोगकर्ता रेफरल के लिए पात्र नहीं है",
+    "referral.code_retrieve_failed": "रेफरल कोड प्राप्त नहीं किया जा सका",
+    "referral.stats_retrieve_failed": "रेफरल आँकड़े प्राप्त नहीं किए जा सके",
+    "referral.history_retrieve_failed": "रेफरल इतिहास प्राप्त नहीं किया जा सका",
+    "referral.validation_failed": "रेफरल कोड सत्यापित नहीं किया जा सका",
+    "referral.claim_invalid_code": "रेफरल कोड अमान्य या निष्क्रिय है।",
+    "referral.claim_self_referral": "आप अपना स्वयं का रेफरल कोड उपयोग नहीं कर सकते।",
+    "referral.claim_already_claimed": "रेफरल का दावा पहले ही किया जा चुका है।",
+    "referral.claim_not_eligible": "केवल नए पंजीकृत उपयोगकर्ता रेफरल का दावा कर सकते हैं।"
 }

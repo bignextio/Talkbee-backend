@@ -208,6 +208,14 @@ def test_google_auth_response_localization(
         user_service,
     )
 
+    referral_code_service = Mock()
+
+    monkeypatch.setattr(
+        auth,
+        "get_or_create_referral_code",
+        referral_code_service,
+    )
+
     monkeypatch.setattr(
         auth,
         "create_access_token",
@@ -255,6 +263,14 @@ def test_google_auth_response_localization(
         db.commit.assert_called_once()
         db.refresh.assert_called_once_with(user)
         db.rollback.assert_not_called()
+
+        if scenario == "registration":
+            referral_code_service.assert_called_once_with(
+                db,
+                user.id,
+            )
+        else:
+            referral_code_service.assert_not_called()
 
     else:
         assert body == {"detail": expected}

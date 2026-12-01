@@ -3,7 +3,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -21,6 +21,14 @@ from app.services.google_user_service import (
     GoogleAccountConflictError,
     InactiveUserError,
     get_or_create_google_user,
+)
+from app.services.referral_service import (
+    InvalidReferralCodeError,
+    SelfReferralError,
+    ReferralAlreadyClaimedError,
+    ReferralEligibilityError,
+    claim_referral,
+    get_or_create_referral_code,
 )
 from app.services.refresh_token_service import (
     register_refresh_token,
@@ -45,7 +53,11 @@ class GoogleLoginRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
-                {"id_token": "<google_id_token>"}
+                {"id_token": "<google_id_token>"},
+                {
+                    "id_token": "<google_id_token>",
+                    "referral_code": "TB8K4M2XP",
+                }
             ]
         }
     )
@@ -53,6 +65,23 @@ class GoogleLoginRequest(BaseModel):
     id_token: str = Field(
         description="Google ID token obtained by the client from Google Sign-In."
     )
+
+
+    referral_code: str | None = Field(
+        default=None,
+        min_length=9,
+        max_length=9,
+        pattern=r"^TB[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{7}$",
+        description="Optional referral code for new user registration.",
+    )
+
+    @field_validator("referral_code", mode="before")
+    @classmethod
+    def normalize_referral_code(cls, value):
+        if isinstance(value, str):
+            return value.strip().upper()
+
+        return value
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -548,11 +577,20 @@ def logout(
                 },
             },
         },
+        400: {
+            "description": "Invalid referral code or self-referral."
+        },
         403: {
-            "description": "The TalkBee account is inactive."
+            "description": (
+                "The TalkBee account is inactive or "
+                "the user is not eligible to claim a referral."
+            )
         },
         409: {
-            "description": "A conflicting account already uses the email."
+            "description": (
+                "A conflicting account already uses the email "
+                "or a referral has already been claimed."
+            )
         },
         422: {
             "description": "The request body is invalid."
@@ -577,6 +615,21 @@ def google_login(
             db,
             google_user,
         )
+
+        # BIGNEXT-52: Referral registration integration
+        if request.referral_code is not None:
+            claim_referral(
+                db,
+                user.id,
+                request.referral_code,
+                is_new_user=is_new_user,
+            )
+
+        if is_new_user:
+            get_or_create_referral_code(
+                db,
+                user.id,
+            )
 
         access_token = create_access_token(
             user.id
@@ -612,6 +665,49 @@ def google_login(
             ),
         )
 
+    except InvalidReferralCodeError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=400,
+            detail=translate(
+                "referral.claim_invalid_code",
+                language,
+            ),
+        )
+
+    except SelfReferralError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=400,
+            detail=translate(
+                "referral.claim_self_referral",
+                language,
+            ),
+        )
+
+    except ReferralAlreadyClaimedError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=409,
+            detail=translate(
+                "referral.claim_already_claimed",
+                language,
+            ),
+        )
+
+    except ReferralEligibilityError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=403,
+            detail=translate(
+                "referral.claim_not_eligible",
+                language,
+            ),
+        )
     except Exception:
         db.rollback()
 

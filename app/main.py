@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -33,6 +32,7 @@ from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
+from app.api.routes.referrals import router as referrals_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
@@ -100,6 +100,7 @@ app = FastAPI(
         {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
+        {"name": "Referrals", "description": "Manage personal referral codes, referral statistics, referral history, and referral code validation."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
     ],
@@ -207,6 +208,7 @@ app.include_router(host_calls_router)
 app.include_router(wallet_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
+app.include_router(referrals_router)
 
 
 # Custom Swagger UI
