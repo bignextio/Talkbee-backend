@@ -14,12 +14,14 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    select,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.core.database import Base
+from app.models.host_rating import HostRating
 
 if TYPE_CHECKING:
     from app.models.call import Call
@@ -97,6 +99,16 @@ class Host(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+    # Derived SQL expressions, not editable or duplicated columns on hosts.
+    average_rating: Mapped[float] = column_property(
+        select(func.coalesce(func.round(func.avg(HostRating.rating), 2), 0))
+        .where(HostRating.host_id == id).correlate_except(HostRating).scalar_subquery()
+    )
+    total_ratings: Mapped[int] = column_property(
+        select(func.count(HostRating.id)).where(HostRating.host_id == id)
+        .correlate_except(HostRating).scalar_subquery()
     )
 
     user: Mapped["User"] = relationship(

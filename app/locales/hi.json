@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "उपयोगकर्ता प्रोफ़ाइल सफलतापूर्वक प्राप्त हुई",
     "auth.login_success": "लॉगिन सफल हुआ",
     "auth.registration_success": "पंजीकरण सफल हुआ",
     "auth.logout_success": "सफलतापूर्वक लॉग आउट हो गया",
@@ -152,5 +153,10 @@
     "referral.claim_invalid_code": "रेफरल कोड अमान्य या निष्क्रिय है।",
     "referral.claim_self_referral": "आप अपना स्वयं का रेफरल कोड उपयोग नहीं कर सकते।",
     "referral.claim_already_claimed": "रेफरल का दावा पहले ही किया जा चुका है।",
-    "referral.claim_not_eligible": "केवल नए पंजीकृत उपयोगकर्ता रेफरल का दावा कर सकते हैं।"
+    "referral.claim_not_eligible": "केवल नए पंजीकृत उपयोगकर्ता रेफरल का दावा कर सकते हैं।",
+    "referral.claim_active_account_required": "सक्रिय खाता आवश्यक है",
+    "referral.claim_window_expired": "केवल नए पंजीकृत उपयोगकर्ता निर्धारित समय सीमा के भीतर रेफरल का दावा कर सकते हैं",
+    "referral.claim_after_paid_call": "पहली सशुल्क कॉल पूरी होने से पहले रेफरल का दावा करना आवश्यक है",
+    "referral.claim_existing_account": "मौजूदा खाते लॉगिन के दौरान रेफरल का दावा नहीं कर सकते",
+    "referral.storage_unavailable": "रेफरल डेटा सेवा अस्थायी रूप से अनुपलब्ध है"
 }

@@ -1,8 +1,9 @@
 """Authenticated wallet and coin ledger endpoints."""
 
 import logging
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -18,6 +19,12 @@ from app.schemas.wallet import (
     WalletTransactionResponse,
 )
 from app.services.wallet_service import get_or_create_wallet
+from app.models.coin_package import CoinPackage
+from app.models.coin_purchase import CoinPurchase
+from app.schemas.wallet import (
+    CoinPackageData, CoinPackageListResponse, CoinPackageResponse,
+    CoinPurchaseCreate, CoinPurchaseData, CoinPurchaseResponse,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -191,3 +198,93 @@ def list_wallet_transactions(
             "limit": limit,
         },
     }
+
+
+@router.get(
+    "/packages",
+    response_model=CoinPackageListResponse,
+    summary="List Available Coin Packages",
+    description="Returns active coin packages ordered by display order, including database prices and total coins. Requires a Bearer access token.",
+    responses={401: {"description": "Authentication required."}},
+)
+def list_coin_packages(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CoinPackageListResponse:
+    statement = (
+        select(CoinPackage)
+        .where(CoinPackage.is_active.is_(True))
+        .order_by(CoinPackage.display_order, CoinPackage.id)
+    )
+    return CoinPackageListResponse(
+        message="Coin packages retrieved successfully",
+        data=db.scalars(statement).all(),
+    )
+
+
+def _active_package(db: Session, package_id: UUID) -> CoinPackage:
+    package = db.scalar(select(CoinPackage).where(
+        CoinPackage.id == package_id, CoinPackage.is_active.is_(True),
+    ))
+    if package is None:
+        raise HTTPException(status_code=404, detail="Coin package not found")
+    return package
+
+
+@router.get(
+    "/packages/{package_id}", response_model=CoinPackageResponse,
+    summary="Get Coin Package Details",
+    description="Returns the selected active coin package and its total coins. Requires a Bearer access token.",
+    responses={401: {"description": "Authentication required."}, 404: {"description": "Active package not found."}},
+)
+def get_coin_package(
+    package_id: UUID = Path(description="UUID of the active coin package."),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CoinPackageResponse:
+    return CoinPackageResponse(
+        message="Coin package retrieved successfully",
+        data=_active_package(db, package_id),
+    )
+
+
+@router.post(
+    "/purchase/initiate", response_model=CoinPurchaseResponse, status_code=201,
+    summary="Initiate Coin Purchase",
+    description="Creates a pending purchase for the authenticated user using database package pricing and coin quantities. Does not credit coins or change the wallet ledger. Requires a Bearer access token.",
+    responses={401: {"description": "Authentication required."}, 404: {"description": "Active package not found."}, 503: {"description": "Purchase storage is temporarily unavailable."}},
+)
+def initiate_coin_purchase(
+    request: CoinPurchaseCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CoinPurchaseResponse:
+    package = _active_package(db, request.package_id)
+    # Capture the selected values before committing or reloading the catalog.
+    package_data = CoinPackageData.model_validate(package)
+    purchase = CoinPurchase(
+        user_id=current_user.id,
+        package_id=package.id,
+        purchase_reference=f"TB-{uuid4().hex}",
+        coin_amount=package.coin_amount,
+        bonus_coins=package.bonus_coins,
+        total_coins=package.coin_amount + package.bonus_coins,
+        amount=package.price,
+        currency=package.currency,
+        payment_status="pending",
+    )
+    try:
+        db.add(purchase)
+        db.flush()
+        data = CoinPurchaseData(
+            purchase_id=purchase.id,
+            purchase_reference=purchase.purchase_reference,
+            payment_status=purchase.payment_status,
+            package=package_data,
+        )
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Coin purchase initiation failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
+    return CoinPurchaseResponse(message="Coin purchase initiated successfully", data=data)

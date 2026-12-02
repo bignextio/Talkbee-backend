@@ -1,5 +1,4 @@
-
-"""BIGNEXT-52: Referral management API endpoint tests."""
+"""API tests for consolidated TalkBee referral endpoints."""
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -7,24 +6,24 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.main import app
+from app.api.routes import referrals
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
-from app.api.routes import referrals
-from app.services.referral_service import (
-    InvalidReferralCodeError,
-    ReferralUserNotFoundError,
-    ReferralUserInactiveError,
-    ReferralCodeGenerationError,
-)
+from app.main import app
 
 
-BASE_URL = "/api/v1/referrals"
-VALID_CODE = "TB8K4M2XP"
+BASE_URL = "/referrals"
+VALID_CODE = "AB12345678"
 HEADERS = {"Accept-Language": "en"}
+
+REFERRAL_LINK = (
+    "https://talkbee.app/referral"
+    "?referral_code=AB12345678"
+)
 
 
 @pytest.fixture
@@ -37,23 +36,26 @@ def context(monkeypatch):
     )
 
     code = SimpleNamespace(
+        user_id=user.id,
         referral_code=VALID_CODE,
         is_active=True,
-        created_at=datetime.now(timezone.utc),
     )
 
-    stats = {
-        "total_referrals": 5,
-        "successful_referrals": 2,
-        "total_coins_earned": 100,
-    }
+    other_code = SimpleNamespace(
+        user_id=uuid4(),
+        referral_code=VALID_CODE,
+        is_active=True,
+    )
 
-    history = {
-        "items": [],
-        "total": 0,
-        "page": 1,
-        "limit": 20,
-    }
+    referral = SimpleNamespace(
+        id=uuid4(),
+        referrer_user_id=other_code.user_id,
+        referred_user_id=user.id,
+        referral_code=VALID_CODE,
+        status="registered",
+        created_at=datetime.now(timezone.utc),
+        qualified_at=None,
+    )
 
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -68,33 +70,46 @@ def context(monkeypatch):
     )
 
     code_service = MagicMock(return_value=code)
-    stats_service = MagicMock(return_value=stats)
-    history_service = MagicMock(return_value=history)
-    validate_service = MagicMock(return_value=code)
+
+    validate_service = MagicMock(
+        return_value=other_code
+    )
+
+    claim_service = MagicMock(
+        return_value=referral
+    )
+
+    link_service = MagicMock(
+        return_value=REFERRAL_LINK
+    )
 
     monkeypatch.setattr(
         referrals,
-        "get_or_create_referral_code",
+        "get_user_code",
         code_service,
     )
 
     monkeypatch.setattr(
         referrals,
-        "get_referral_stats",
-        stats_service,
-    )
-
-    monkeypatch.setattr(
-        referrals,
-        "get_referral_history",
-        history_service,
-    )
-
-    monkeypatch.setattr(
-        referrals,
-        "validate_referral_code",
+        "active_code",
         validate_service,
     )
+
+    monkeypatch.setattr(
+        referrals,
+        "claim_referral",
+        claim_service,
+    )
+
+    monkeypatch.setattr(
+        referrals,
+        "referral_link",
+        link_service,
+    )
+
+    db.scalar.return_value = 0
+
+    db.execute.return_value.all.return_value = []
 
     client = TestClient(app)
 
@@ -104,13 +119,14 @@ def context(monkeypatch):
             db=db,
             user=user,
             code=code,
-            stats=stats,
-            history=history,
+            other_code=other_code,
+            referral=referral,
             code_service=code_service,
-            stats_service=stats_service,
-            history_service=history_service,
             validate_service=validate_service,
+            claim_service=claim_service,
+            link_service=link_service,
         )
+
     finally:
         client.close()
 
@@ -128,23 +144,22 @@ def test_get_personal_referral_code(context):
 
     assert response.status_code == 200
 
-    body = response.json()
-
-    assert body["success"] is True
-    assert body["message"] == (
-        "Referral code retrieved successfully"
-    )
-
-    data = body["data"]
-
-    assert data["referral_code"] == VALID_CODE
-    assert data["referral_link"] is None
-    assert data["is_active"] is True
-    assert data["created_at"] is not None
+    assert response.json() == {
+        "success": True,
+        "data": {
+            "referral_code": VALID_CODE,
+            "referral_link": REFERRAL_LINK,
+            "is_active": True,
+        },
+    }
 
     context.code_service.assert_called_once_with(
         context.db,
         context.user.id,
+    )
+
+    context.link_service.assert_called_once_with(
+        VALID_CODE
     )
 
     context.db.commit.assert_called_once()
@@ -167,36 +182,20 @@ def test_repeated_request_returns_same_code(context):
     assert first.json() == second.json()
 
     assert context.code_service.call_count == 2
+    assert context.db.commit.call_count == 2
 
 
-@pytest.mark.parametrize(
-    "error_class, expected_status",
-    [
-        (ReferralUserNotFoundError, 404),
-        (ReferralUserInactiveError, 403),
-        (ReferralCodeGenerationError, 503),
-        (SQLAlchemyError, 503),
-    ],
-)
-def test_referral_code_error_handling(
-    context,
-    error_class,
-    expected_status,
-):
-    context.code_service.side_effect = error_class(
-        "Simulated referral error"
-    )
+def test_inactive_referral_code_remains_inactive(context):
+    context.code.is_active = False
 
     response = context.client.get(
         f"{BASE_URL}/me",
         headers=HEADERS,
     )
 
-    assert response.status_code == expected_status
-    assert "detail" in response.json()
+    assert response.status_code == 200
 
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
+    assert response.json()["data"]["is_active"] is False
 
 
 # --------------------------------------------------
@@ -205,6 +204,8 @@ def test_referral_code_error_handling(
 
 
 def test_get_referral_statistics(context):
+    context.db.scalar.side_effect = [5, 2, 100]
+
     response = context.client.get(
         f"{BASE_URL}/me/stats",
         headers=HEADERS,
@@ -214,34 +215,33 @@ def test_get_referral_statistics(context):
 
     assert response.json() == {
         "success": True,
-        "message": (
-            "Referral statistics retrieved successfully"
-        ),
-        "data": context.stats,
+        "data": {
+            "total_referrals": 5,
+            "successful_referrals": 2,
+            "coins_earned": 100,
+        },
     }
 
-    context.stats_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-    )
+    assert context.db.scalar.call_count == 3
 
     context.db.commit.assert_not_called()
 
 
-def test_referral_statistics_database_error(context):
-    context.stats_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
+def test_empty_referral_statistics(context):
+    context.db.scalar.side_effect = [0, 0, 0]
 
     response = context.client.get(
         f"{BASE_URL}/me/stats",
         headers=HEADERS,
     )
 
-    assert response.status_code == 503
+    assert response.status_code == 200
 
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
+    assert response.json()["data"] == {
+        "total_referrals": 0,
+        "successful_referrals": 0,
+        "coins_earned": 0,
+    }
 
 
 # --------------------------------------------------
@@ -249,7 +249,7 @@ def test_referral_statistics_database_error(context):
 # --------------------------------------------------
 
 
-def test_get_referral_history(context):
+def test_get_empty_referral_history(context):
     response = context.client.get(
         f"{BASE_URL}/history",
         headers=HEADERS,
@@ -259,32 +259,36 @@ def test_get_referral_history(context):
 
     assert response.json() == {
         "success": True,
-        "message": (
-            "Referral history retrieved successfully"
-        ),
-        "data": context.history,
+        "data": {
+            "items": [],
+            "total": 0,
+            "page": 1,
+            "limit": 20,
+        },
     }
 
-    context.history_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        page=1,
-        limit=20,
-    )
-
+    context.db.scalar.assert_called_once()
+    context.db.execute.assert_called_once()
     context.db.commit.assert_not_called()
 
 
-def test_referral_history_custom_pagination(context):
-    context.history_service.return_value = {
-        "items": [],
-        "total": 0,
-        "page": 2,
-        "limit": 5,
-    }
-
+@pytest.mark.parametrize(
+    ("page", "limit"),
+    [
+        (1, 1),
+        (2, 5),
+        (1, 20),
+        (3, 100),
+    ],
+)
+def test_referral_history_custom_pagination(
+    context,
+    page,
+    limit,
+):
     response = context.client.get(
-        f"{BASE_URL}/history?page=2&limit=5",
+        f"{BASE_URL}/history",
+        params={"page": page, "limit": limit},
         headers=HEADERS,
     )
 
@@ -292,24 +296,22 @@ def test_referral_history_custom_pagination(context):
 
     data = response.json()["data"]
 
-    assert data["page"] == 2
-    assert data["limit"] == 5
+    assert data["page"] == page
+    assert data["limit"] == limit
 
-    context.history_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        page=2,
-        limit=5,
-    )
+    context.db.commit.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    "page, limit",
+    ("page", "limit"),
     [
         (0, 20),
         (-1, 20),
         (1, 0),
+        (1, -1),
         (1, 101),
+        ("invalid", 20),
+        (1, "invalid"),
     ],
 )
 def test_invalid_history_pagination(
@@ -318,34 +320,91 @@ def test_invalid_history_pagination(
     limit,
 ):
     response = context.client.get(
-        f"{BASE_URL}/history?page={page}&limit={limit}",
+        f"{BASE_URL}/history",
+        params={"page": page, "limit": limit},
         headers=HEADERS,
     )
 
     assert response.status_code == 422
 
-    context.history_service.assert_not_called()
+    context.db.scalar.assert_not_called()
+    context.db.execute.assert_not_called()
     context.db.commit.assert_not_called()
 
 
-def test_referral_history_database_error(context):
-    context.history_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
+@pytest.mark.parametrize(
+    "role",
+    ["referrer", "referred"],
+)
+@pytest.mark.parametrize(
+    "rewarded",
+    [True, False],
+)
+def test_referral_history_items(
+    context,
+    role,
+    rewarded,
+):
+    referral = context.referral
+
+    if role == "referrer":
+        referral.referrer_user_id = context.user.id
+        referral.referred_user_id = uuid4()
+
+    reward = None
+
+    if rewarded:
+        referral.status = "rewarded"
+        referral.qualified_at = datetime.now(
+            timezone.utc
+        )
+
+        reward = SimpleNamespace(
+            coins=100,
+            wallet_transaction_id=uuid4(),
+        )
+
+    context.db.scalar.return_value = 1
+
+    context.db.execute.return_value.all.return_value = [
+        (referral, reward)
+    ]
 
     response = context.client.get(
         f"{BASE_URL}/history",
         headers=HEADERS,
     )
 
-    assert response.status_code == 503
+    assert response.status_code == 200
 
-    context.db.rollback.assert_called_once()
+    data = response.json()["data"]
+
+    assert data["total"] == 1
+    assert len(data["items"]) == 1
+
+    item = data["items"][0]
+
+    assert item["id"] == str(referral.id)
+    assert item["role"] == role
+    assert item["status"] == referral.status
+    assert item["referral_code"] == VALID_CODE
+
+    assert item["coins_earned"] == (
+        100 if rewarded else 0
+    )
+
+    assert item["wallet_transaction_id"] == (
+        str(reward.wallet_transaction_id)
+        if rewarded else None
+    )
+
+    assert "email" not in item
+
     context.db.commit.assert_not_called()
 
 
 # --------------------------------------------------
-# Public referral code validation
+# Authenticated referral validation
 # --------------------------------------------------
 
 
@@ -360,11 +419,7 @@ def test_validate_referral_code(context):
 
     assert response.json() == {
         "success": True,
-        "message": "Referral code is valid",
-        "data": {
-            "referral_code": VALID_CODE,
-            "is_valid": True,
-        },
+        "data": {"valid": True},
     }
 
     context.validate_service.assert_called_once_with(
@@ -375,12 +430,11 @@ def test_validate_referral_code(context):
     context.db.add.assert_not_called()
     context.db.flush.assert_not_called()
     context.db.commit.assert_not_called()
+    context.claim_service.assert_not_called()
 
 
 def test_validate_invalid_referral_code(context):
-    context.validate_service.side_effect = (
-        InvalidReferralCodeError("Invalid referral code")
-    )
+    context.validate_service.return_value = None
 
     response = context.client.post(
         f"{BASE_URL}/validate",
@@ -392,70 +446,14 @@ def test_validate_invalid_referral_code(context):
 
     assert response.json() == {
         "success": True,
-        "message": "Referral code is invalid",
-        "data": {
-            "referral_code": VALID_CODE,
-            "is_valid": False,
-        },
+        "data": {"valid": False},
     }
 
     context.db.commit.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "code",
-    [
-        "tb8k4m2xp",
-        " TB8K4M2XP ",
-        " tb8k4m2xp ",
-    ],
-)
-def test_validate_normalizes_referral_code(context, code):
-    response = context.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": code},
-        headers=HEADERS,
-    )
-
-    assert response.status_code == 200
-
-    assert response.json()["data"]["referral_code"] == (
-        VALID_CODE
-    )
-
-    context.validate_service.assert_called_once_with(
-        context.db,
-        VALID_CODE,
-    )
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        "",
-        "ABC123",
-        "TB123",
-        "TB0000000",
-        None,
-    ],
-)
-def test_validate_rejects_malformed_code(context, code):
-    response = context.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": code},
-        headers=HEADERS,
-    )
-
-    assert response.status_code == 422
-
-    context.validate_service.assert_not_called()
-    context.db.commit.assert_not_called()
-
-
-def test_referral_validation_database_error(context):
-    context.validate_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
+def test_validate_own_referral_code(context):
+    context.validate_service.return_value = context.code
 
     response = context.client.post(
         f"{BASE_URL}/validate",
@@ -463,10 +461,302 @@ def test_referral_validation_database_error(context):
         headers=HEADERS,
     )
 
-    assert response.status_code == 503
+    assert response.status_code == 200
+    assert response.json()["data"]["valid"] is False
+
+    context.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "ab12345678",
+        " AB12345678 ",
+        " ab12345678 ",
+    ],
+)
+def test_validate_normalizes_referral_code(
+    context,
+    code,
+):
+    response = context.client.post(
+        f"{BASE_URL}/validate",
+        json={"referral_code": code},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["valid"] is True
+
+    context.validate_service.assert_called_once_with(
+        context.db,
+        VALID_CODE,
+    )
+
+
+# --------------------------------------------------
+# Claim referral
+# --------------------------------------------------
+
+
+def test_claim_referral_success(context):
+    response = context.client.post(
+        f"{BASE_URL}/claim",
+        json={"referral_code": VALID_CODE},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 201
+
+    body = response.json()
+
+    assert body["success"] is True
+
+    data = body["data"]
+
+    assert data["id"] == str(context.referral.id)
+
+    assert data["referrer_user_id"] == str(
+        context.other_code.user_id
+    )
+
+    assert data["referred_user_id"] == str(
+        context.user.id
+    )
+
+    assert data["referral_code"] == VALID_CODE
+    assert data["status"] == "registered"
+    assert data["created_at"] is not None
+    assert data["qualified_at"] is None
+
+    context.claim_service.assert_called_once_with(
+        context.db,
+        context.user.id,
+        VALID_CODE,
+    )
+
+    context.db.commit.assert_called_once()
+    context.db.rollback.assert_not_called()
+
+
+def test_claim_normalizes_referral_code(context):
+    response = context.client.post(
+        f"{BASE_URL}/claim",
+        json={"referral_code": " ab12345678 "},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 201
+
+    context.claim_service.assert_called_once_with(
+        context.db,
+        context.user.id,
+        VALID_CODE,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status_code", "detail"),
+    [
+        (403, "Account is not eligible"),
+        (404, "Invalid referral code"),
+        (409, "Referral already claimed"),
+        (422, "Self-referral is not allowed"),
+    ],
+)
+def test_claim_business_error_rollback(
+    context,
+    status_code,
+    detail,
+):
+    context.claim_service.side_effect = HTTPException(
+        status_code=status_code,
+        detail=detail,
+    )
+
+    response = context.client.post(
+        f"{BASE_URL}/claim",
+        json={"referral_code": VALID_CODE},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == status_code
+    assert response.json()["detail"] == detail
 
     context.db.rollback.assert_called_once()
     context.db.commit.assert_not_called()
+
+
+# --------------------------------------------------
+# Input validation
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["/validate", "/claim"],
+)
+@pytest.mark.parametrize(
+    "code",
+    [
+        "",
+        "   ",
+        "ABC123",
+        "TB8K4M2XP",
+        "ABCDEFGHIJK",
+        "AB123@5678",
+        None,
+        1234567890,
+    ],
+)
+def test_malformed_referral_code(
+    context,
+    endpoint,
+    code,
+):
+    response = context.client.post(
+        f"{BASE_URL}{endpoint}",
+        json={"referral_code": code},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 422
+
+    context.validate_service.assert_not_called()
+    context.claim_service.assert_not_called()
+    context.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["/validate", "/claim"],
+)
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {
+            "referral_code": VALID_CODE,
+            "coins": 10000,
+        },
+        {
+            "referral_code": VALID_CODE,
+            "status": "rewarded",
+        },
+        {
+            "referral_code": VALID_CODE,
+            "referrer_user_id": str(uuid4()),
+        },
+    ],
+)
+def test_invalid_request_fields(
+    context,
+    endpoint,
+    payload,
+):
+    response = context.client.post(
+        f"{BASE_URL}{endpoint}",
+        json=payload,
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 422
+
+    context.validate_service.assert_not_called()
+    context.claim_service.assert_not_called()
+    context.db.commit.assert_not_called()
+
+
+# --------------------------------------------------
+# Database errors and transaction rollback
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "endpoint", "failure_target"),
+    [
+        ("GET", "/me", "code_service"),
+        ("GET", "/me/stats", "scalar"),
+        ("GET", "/history", "execute"),
+        ("POST", "/validate", "validate_service"),
+        ("POST", "/claim", "claim_service"),
+    ],
+)
+def test_database_error_handling(
+    context,
+    method,
+    endpoint,
+    failure_target,
+):
+    if failure_target in {"scalar", "execute"}:
+        target = getattr(context.db, failure_target)
+    else:
+        target = getattr(context, failure_target)
+
+    target.side_effect = SQLAlchemyError(
+        "Sensitive internal database error"
+    )
+
+    kwargs = {"headers": HEADERS}
+
+    if method == "POST":
+        kwargs["json"] = {
+            "referral_code": VALID_CODE
+        }
+
+    response = context.client.request(
+        method,
+        f"{BASE_URL}{endpoint}",
+        **kwargs,
+    )
+
+    assert response.status_code == 503
+
+    assert response.json()["detail"] == (
+        "Referral storage is temporarily unavailable"
+    )
+
+    assert "Sensitive internal database error" not in (
+        response.text
+    )
+
+    context.db.rollback.assert_called_once()
+    context.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("method", "endpoint"),
+    [
+        ("GET", "/me"),
+        ("POST", "/claim"),
+    ],
+)
+def test_commit_failure_rolls_back(
+    context,
+    method,
+    endpoint,
+):
+    context.db.commit.side_effect = SQLAlchemyError(
+        "Commit failed"
+    )
+
+    kwargs = {"headers": HEADERS}
+
+    if method == "POST":
+        kwargs["json"] = {
+            "referral_code": VALID_CODE
+        }
+
+    response = context.client.request(
+        method,
+        f"{BASE_URL}{endpoint}",
+        **kwargs,
+    )
+
+    assert response.status_code == 503
+
+    context.db.commit.assert_called_once()
+    context.db.rollback.assert_called_once()
 
 
 # --------------------------------------------------
@@ -475,16 +765,19 @@ def test_referral_validation_database_error(context):
 
 
 @pytest.mark.parametrize(
-    "endpoint",
+    ("method", "endpoint"),
     [
-        "/me",
-        "/me/stats",
-        "/history",
+        ("GET", "/me"),
+        ("GET", "/me/stats"),
+        ("GET", "/history"),
+        ("POST", "/validate"),
+        ("POST", "/claim"),
     ],
 )
-def test_protected_endpoints_require_authentication(
+def test_all_referral_endpoints_require_authentication(
     context,
     monkeypatch,
+    method,
     endpoint,
 ):
     monkeypatch.delitem(
@@ -492,35 +785,22 @@ def test_protected_endpoints_require_authentication(
         get_current_user,
     )
 
-    response = context.client.get(
+    kwargs = {"headers": HEADERS}
+
+    if method == "POST":
+        kwargs["json"] = {
+            "referral_code": VALID_CODE
+        }
+
+    response = context.client.request(
+        method,
         f"{BASE_URL}{endpoint}",
-        headers=HEADERS,
+        **kwargs,
     )
 
     assert response.status_code == 401
 
     context.code_service.assert_not_called()
-    context.stats_service.assert_not_called()
-    context.history_service.assert_not_called()
-    context.db.commit.assert_not_called()
-
-
-def test_validation_does_not_require_authentication(
-    context,
-    monkeypatch,
-):
-    monkeypatch.delitem(
-        app.dependency_overrides,
-        get_current_user,
-    )
-
-    response = context.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": VALID_CODE},
-        headers=HEADERS,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["data"]["is_valid"] is True
-
+    context.validate_service.assert_not_called()
+    context.claim_service.assert_not_called()
     context.db.commit.assert_not_called()

@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "వినియోగదారు ప్రొఫైల్ విజయవంతంగా పొందబడింది",
     "auth.login_success": "లాగిన్ విజయవంతమైంది",
     "auth.registration_success": "నమోదు విజయవంతమైంది",
     "auth.logout_success": "విజయవంతంగా లాగ్ అవుట్ అయ్యారు",
@@ -152,5 +153,10 @@
     "referral.claim_invalid_code": "రెఫరల్ కోడ్ చెల్లదు లేదా క్రియాశీలంగా లేదు.",
     "referral.claim_self_referral": "మీ స్వంత రెఫరల్ కోడ్‌ను ఉపయోగించలేరు.",
     "referral.claim_already_claimed": "రెఫరల్ ఇప్పటికే క్లెయిమ్ చేయబడింది.",
-    "referral.claim_not_eligible": "కొత్తగా నమోదు చేసుకున్న వినియోగదారులు మాత్రమే రెఫరల్స్‌ను క్లెయిమ్ చేయగలరు."
+    "referral.claim_not_eligible": "కొత్తగా నమోదు చేసుకున్న వినియోగదారులు మాత్రమే రెఫరల్స్‌ను క్లెయిమ్ చేయగలరు.",
+    "referral.claim_active_account_required": "సక్రియ ఖాతా అవసరం",
+    "referral.claim_window_expired": "కొత్తగా నమోదు చేసుకున్న వినియోగదారులు మాత్రమే నిర్ణీత సమయంలో రిఫరల్‌ను క్లెయిమ్ చేయగలరు",
+    "referral.claim_after_paid_call": "మొదటి చెల్లింపు కాల్ పూర్తయ్యే ముందు రిఫరల్‌ను క్లెయిమ్ చేయాలి",
+    "referral.claim_existing_account": "ఇప్పటికే ఉన్న ఖాతాలు లాగిన్ సమయంలో రిఫరల్‌ను క్లెయిమ్ చేయలేవు",
+    "referral.storage_unavailable": "రిఫరల్ డేటా సేవ తాత్కాలికంగా అందుబాటులో లేదు"
 }

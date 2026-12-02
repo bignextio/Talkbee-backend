@@ -1,3 +1,4 @@
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -30,9 +31,9 @@ from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
+from app.api.routes.referrals import router as referrals_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
-from app.api.routes.referrals import router as referrals_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
@@ -85,10 +86,11 @@ app = FastAPI(
         "support tickets, audio/video call management, and LiveKit participant tokens. "
         "Protected routes use the documented Bearer access token unless stated otherwise. "
         "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
-        "Coin wallet balance/history and host earnings summary endpoints are available; wallet purchases and payouts are not implemented."
+        "Coin wallet balance/history, coin package browsing, pending purchase initiation, and host earnings summary endpoints are available. Payment processing and payouts are not implemented."
     ),
     version="1.0.0",
     openapi_tags=[
+        {"name": "Referrals", "description": "Referral codes, attribution, statistics, history, and wallet bonus rewards."},
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
         {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
@@ -100,7 +102,6 @@ app = FastAPI(
         {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
-        {"name": "Referrals", "description": "Manage personal referral codes, referral statistics, referral history, and referral code validation."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
     ],
@@ -206,9 +207,9 @@ app.include_router(hosts_router)
 app.include_router(calls_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_router)
+app.include_router(referrals_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
-app.include_router(referrals_router)
 
 
 # Custom Swagger UI

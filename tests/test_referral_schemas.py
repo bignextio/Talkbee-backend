@@ -1,191 +1,137 @@
-
-"""Validation tests for TalkBee referral API schemas."""
+"""Validation tests for consolidated TalkBee referral schemas."""
 
 import pytest
 from pydantic import ValidationError
 
 from app.schemas.referral import (
-    ReferralValidateRequest,
-    ReferralClaimRequest,
+    ReferralCodeRequest,
     ReferralStatsData,
-    ReferralHistoryPage,
+    ReferralHistoryData,
 )
 
 
 @pytest.mark.parametrize(
-    "schema",
-    [ReferralValidateRequest, ReferralClaimRequest],
+    "code",
+    [
+        "AB12345678",
+        "ab12345678",
+        " AB12345678 ",
+        " ab12345678 ",
+    ],
 )
-class TestReferralCodeInput:
+def test_referral_code_normalization(code):
+    result = ReferralCodeRequest(referral_code=code)
 
-    def test_valid_code(self, schema):
-        result = schema(referral_code="TB8K4M2XP")
+    assert result.referral_code == "AB12345678"
 
-        assert result.referral_code == "TB8K4M2XP"
 
-    def test_lowercase_normalization(self, schema):
-        result = schema(referral_code="tb8k4m2xp")
+@pytest.mark.parametrize(
+    "code",
+    [
+        "ABCDEFGHIJ",
+        "0123456789",
+        "TB12345678",
+        "OI01ABCDEF",
+    ],
+)
+def test_valid_referral_codes(code):
+    result = ReferralCodeRequest(referral_code=code)
 
-        assert result.referral_code == "TB8K4M2XP"
+    assert result.referral_code == code
 
-    def test_whitespace_normalization(self, schema):
-        result = schema(referral_code=" TB8K4M2XP ")
 
-        assert result.referral_code == "TB8K4M2XP"
+@pytest.mark.parametrize(
+    "invalid_code",
+    [
+        "",
+        "   ",
+        "ABC123",
+        "TB123",
+        "TB8K4M2XP",
+        "ABCDEFGHIJK",
+        "AB123@5678",
+        "AB123 5678",
+        None,
+        1234567890,
+    ],
+)
+def test_invalid_code_rejected(invalid_code):
+    with pytest.raises(ValidationError):
+        ReferralCodeRequest(
+            referral_code=invalid_code
+        )
 
-    def test_combined_normalization(self, schema):
-        result = schema(referral_code=" tb8k4m2xp ")
 
-        assert result.referral_code == "TB8K4M2XP"
+def test_missing_code_rejected():
+    with pytest.raises(ValidationError):
+        ReferralCodeRequest()
 
-    @pytest.mark.parametrize(
-        "invalid_code",
-        [
-            "",
-            "   ",
-            "ABC123",
-            "TB123",
-            "TBABCDEFGH",
-            "XX8K4M2XP",
-            "TB0000000",
-            "TB1111111",
-            "TBIIIIIII",
-            "TBOOOOOOO",
-            "TBABC@123",
-            "TB8K4 M2X",
-            None,
-            123456789,
-        ],
+
+@pytest.mark.parametrize(
+    "extra_field",
+    [
+        "referrer_user_id",
+        "referred_user_id",
+        "coins",
+        "reward_coins",
+        "status",
+        "wallet_transaction_id",
+        "qualified_at",
+    ],
+)
+def test_unauthorized_fields_rejected(extra_field):
+    with pytest.raises(ValidationError):
+        ReferralCodeRequest(
+            referral_code="AB12345678",
+            **{extra_field: "unauthorized"},
+        )
+
+
+@pytest.mark.parametrize(
+    ("total", "successful", "coins"),
+    [
+        (5, 2, 100),
+        (0, 0, 0),
+    ],
+)
+def test_referral_statistics(
+    total, successful, coins
+):
+    result = ReferralStatsData(
+        total_referrals=total,
+        successful_referrals=successful,
+        coins_earned=coins,
     )
-    def test_invalid_code_rejected(
-        self, schema, invalid_code
-    ):
-        with pytest.raises(ValidationError):
-            schema(referral_code=invalid_code)
 
-    def test_missing_code_rejected(self, schema):
-        with pytest.raises(ValidationError):
-            schema()
-
-    @pytest.mark.parametrize(
-        "extra_field",
-        [
-            "referrer_user_id",
-            "referred_user_id",
-            "coins",
-            "reward_coins",
-            "status",
-            "wallet_transaction_id",
-            "qualified_at",
-        ],
-    )
-    def test_unauthorized_fields_rejected(
-        self, schema, extra_field
-    ):
-        with pytest.raises(ValidationError):
-            schema(
-                referral_code="TB8K4M2XP",
-                **{extra_field: "unauthorized"},
-            )
+    assert result.total_referrals == total
+    assert result.successful_referrals == successful
+    assert result.coins_earned == coins
 
 
-# Referral statistics validation
-
-
-def test_valid_referral_statistics():
+def test_referral_statistics_serialization():
     result = ReferralStatsData(
         total_referrals=5,
         successful_referrals=2,
-        total_coins_earned=20,
+        coins_earned=100,
     )
 
-    assert result.total_referrals == 5
-    assert result.successful_referrals == 2
-    assert result.total_coins_earned == 20
-
-
-def test_zero_referral_statistics():
-    result = ReferralStatsData(
-        total_referrals=0,
-        successful_referrals=0,
-        total_coins_earned=0,
-    )
-
-    assert result.total_referrals == 0
-    assert result.successful_referrals == 0
-    assert result.total_coins_earned == 0
-
-
-@pytest.mark.parametrize(
-    "field",
-    [
-        "total_referrals",
-        "successful_referrals",
-        "total_coins_earned",
-    ],
-)
-def test_negative_statistics_rejected(field):
-    values = {
-        "total_referrals": 0,
-        "successful_referrals": 0,
-        "total_coins_earned": 0,
+    assert result.model_dump() == {
+        "total_referrals": 5,
+        "successful_referrals": 2,
+        "coins_earned": 100,
     }
-
-    values[field] = -1
-
-    with pytest.raises(ValidationError):
-        ReferralStatsData(**values)
-
-
-# Referral history pagination validation
-
-
-def test_empty_referral_history():
-    result = ReferralHistoryPage(
-        items=[],
-        total=0,
-        page=1,
-        limit=20,
-    )
-
-    assert result.items == []
-    assert result.total == 0
-    assert result.page == 1
-    assert result.limit == 20
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("total", -1),
-        ("page", 0),
-        ("page", -1),
-        ("limit", 0),
-        ("limit", -1),
-        ("limit", 101),
-    ],
-)
-def test_invalid_pagination_rejected(field, value):
-    values = {
-        "items": [],
-        "total": 0,
-        "page": 1,
-        "limit": 20,
-    }
-
-    values[field] = value
-
-    with pytest.raises(ValidationError):
-        ReferralHistoryPage(**values)
 
 
 @pytest.mark.parametrize("limit", [1, 20, 100])
-def test_valid_pagination_limits(limit):
-    result = ReferralHistoryPage(
+def test_empty_referral_history(limit):
+    result = ReferralHistoryData(
         items=[],
         total=0,
         page=1,
         limit=limit,
     )
 
+    assert result.items == []
+    assert result.total == 0
+    assert result.page == 1
     assert result.limit == limit

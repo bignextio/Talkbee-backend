@@ -20,6 +20,8 @@ from app.schemas.host import (
     AvailableHostItem,
 )
 from app.services.host_availability_service import list_available_hosts
+from app.services.host_rating_service import get_host_rating_summary
+from app.schemas.host_rating import HostRatingSummaryResponse
 from app.services.presence_service import PresenceService
 
 
@@ -366,6 +368,20 @@ async def get_available_hosts(
 # ENDPOINT 6: GET PUBLIC HOST PROFILE
 # GET /api/v1/hosts/{host_id}
 # =========================================================
+
+@router.get(
+    "/{host_id}/ratings", response_model=HostRatingSummaryResponse,
+    summary="Get Public Host Ratings",
+    description="Returns database-calculated average stars, total ratings, all five distribution buckets and paginated recent ratings/reviews for a host. No authentication is required, and no reviewer user IDs, call IDs, emails or profile details are exposed. Rating-only entries have a null review.",
+    responses={404: {"description": "Host profile not found."}, 422: {"description": "Invalid host UUID or pagination."}},
+)
+def get_host_ratings(
+    host_id: UUID = Path(description="UUID of the host whose ratings to retrieve."),
+    page: int = Query(1, ge=1, description="One-based page of recent reviews."),
+    limit: int = Query(20, ge=1, le=100, description="Number of recent ratings per page, from 1 to 100."),
+    db: Session = Depends(get_db),
+):
+    return get_host_rating_summary(db, host_id, page=page, limit=limit)
 
 @router.get(
     "/{host_id}",

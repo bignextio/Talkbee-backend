@@ -1,338 +1,409 @@
 
-"""BIGNEXT-52: Referral management API endpoints."""
+"""JWT-protected referral APIs. Reward qualification is server-only."""
 
 import logging
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.exceptions import LocalizedHTTPException
-from app.core.localization import get_request_language, translate
+from app.models.referral import Referral, ReferralReward
 from app.models.user import User
-
 from app.schemas.referral import (
-    ReferralCodeResponse,
-    ReferralStatsResponse,
+    MyReferralResponse,
+    ReferralClaimResponse,
+    ReferralCodeRequest,
+    ReferralData,
     ReferralHistoryResponse,
-    ReferralValidateRequest,
-    ReferralValidateResponse,
+    ReferralStatsResponse,
+    ReferralValidationResponse,
 )
-
 from app.services.referral_service import (
-    get_or_create_referral_code,
-    get_referral_stats,
-    get_referral_history,
-    validate_referral_code,
-    InvalidReferralCodeError,
-    ReferralUserNotFoundError,
-    ReferralUserInactiveError,
-    ReferralCodeGenerationError,
+    active_code,
+    claim_referral,
+    get_user_code,
+    referral_link,
 )
-
 
 logger = logging.getLogger(__name__)
 
-
 router = APIRouter(
-    prefix="/api/v1/referrals",
+    prefix="/referrals",
     tags=["Referrals"],
 )
 
 
 # --------------------------------------------------
-# GET personal referral code
+# GET MY REFERRAL CODE
 # --------------------------------------------------
-
 
 @router.get(
     "/me",
-    response_model=ReferralCodeResponse,
-    summary="Get personal referral code",
+    response_model=MyReferralResponse,
+    summary="Get My Referral Code",
     description=(
-        "Return the authenticated user's personal referral "
-        "code. Generate a unique code if one does not exist."
+        "Returns the authenticated user's unique referral code, "
+        "active flag and configurable share link."
     ),
     responses={
-        401: {
-            "description": "Authentication required."
-        },
-        403: {
-            "description": "User is not eligible."
-        },
-        404: {
-            "description": "Referral user not found."
-        },
         503: {
-            "description": "Referral service unavailable."
+            "description": "Referral storage unavailable."
         },
     },
 )
-def get_my_referral_code(
+def get_my_referral(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    language: str = Depends(get_request_language),
 ):
     try:
-        referral_code = get_or_create_referral_code(
-            db,
-            current_user.id,
-        )
+        code = get_user_code(db, current_user.id)
 
-        result = {
-            "success": True,
-            "message": translate(
-                "referral.code_retrieved_success",
-                language,
-            ),
-            "data": {
-                "referral_code": (
-                    referral_code.referral_code
+        response = MyReferralResponse(
+            data={
+                "referral_code": code.referral_code,
+                "referral_link": referral_link(
+                    code.referral_code
                 ),
-                "referral_link": None,
-                "is_active": referral_code.is_active,
-                "created_at": referral_code.created_at,
-            },
-        }
+                "is_active": code.is_active,
+            }
+        )
 
         db.commit()
 
-        return result
+        return response
 
-    except ReferralUserNotFoundError:
+    except SQLAlchemyError as exc:
         db.rollback()
 
-        raise LocalizedHTTPException(
-            status_code=404,
-            message_key="referral.user_not_found",
-        )
-
-    except ReferralUserInactiveError:
-        db.rollback()
-
-        raise LocalizedHTTPException(
-            status_code=403,
-            message_key="referral.user_inactive",
-        )
-
-    except (
-        ReferralCodeGenerationError,
-        SQLAlchemyError,
-    ) as exc:
-        db.rollback()
-
-        logger.error(
-            "Referral code unavailable: %s",
+        logger.warning(
+            "Referral code retrieval failed (%s)",
             type(exc).__name__,
         )
 
         raise LocalizedHTTPException(
-            status_code=503,
-            message_key="referral.code_retrieve_failed",
-        )
+            503,
+            "referral.storage_unavailable",
+        ) from exc
 
 
 # --------------------------------------------------
-# GET personal referral statistics
+# GET REFERRAL STATISTICS
 # --------------------------------------------------
-
 
 @router.get(
     "/me/stats",
     response_model=ReferralStatsResponse,
-    summary="Get personal referral statistics",
+    summary="Get My Referral Statistics",
     description=(
-        "Return total referrals, successful referrals "
-        "and credited referral reward coins belonging "
-        "to the authenticated referrer."
+        "Returns referrals made by the authenticated user, "
+        "qualified or rewarded referrals, and all credited "
+        "referral bonus coins earned by this user."
     ),
     responses={
-        401: {
-            "description": "Authentication required."
-        },
         503: {
-            "description": "Referral statistics unavailable."
+            "description": "Referral storage unavailable."
         },
     },
 )
-def get_my_referral_stats(
+def get_referral_stats(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    language: str = Depends(get_request_language),
 ):
     try:
-        stats = get_referral_stats(
-            db,
-            current_user.id,
+        total = db.scalar(
+            select(func.count())
+            .select_from(Referral)
+            .where(
+                Referral.referrer_user_id == current_user.id
+            )
+        ) or 0
+
+        successful = db.scalar(
+            select(func.count())
+            .select_from(Referral)
+            .where(
+                Referral.referrer_user_id == current_user.id,
+                Referral.status.in_(
+                    ["qualified", "rewarded"]
+                ),
+            )
+        ) or 0
+
+        earned = db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(ReferralReward.coins),
+                    0,
+                )
+            ).where(
+                ReferralReward.user_id == current_user.id,
+                ReferralReward.status == "credited",
+            )
         )
 
-        return {
-            "success": True,
-            "message": translate(
-                "referral.stats_retrieved_success",
-                language,
-            ),
-            "data": stats,
-        }
+        return ReferralStatsResponse(
+            data={
+                "total_referrals": total,
+                "successful_referrals": successful,
+                "coins_earned": earned,
+            }
+        )
 
     except SQLAlchemyError as exc:
         db.rollback()
 
-        logger.error(
-            "Referral statistics unavailable: %s",
+        logger.warning(
+            "Referral statistics retrieval failed (%s)",
             type(exc).__name__,
         )
 
         raise LocalizedHTTPException(
-            status_code=503,
-            message_key="referral.stats_retrieve_failed",
-        )
+            503,
+            "referral.storage_unavailable",
+        ) from exc
 
 
 # --------------------------------------------------
-# GET personal referral history
+# GET REFERRAL HISTORY
 # --------------------------------------------------
-
 
 @router.get(
     "/history",
     response_model=ReferralHistoryResponse,
-    summary="Get personal referral history",
+    summary="Get My Referral History",
     description=(
-        "Return paginated outgoing referral records "
-        "and credited reward coins belonging to "
-        "the authenticated user."
+        "Returns only referrals involving the authenticated user, "
+        "newest first, with their reward amount and linked wallet "
+        "transaction. Does not expose emails or contact details."
     ),
     responses={
-        401: {
-            "description": "Authentication required."
-        },
-        422: {
-            "description": "Invalid pagination parameters."
-        },
         503: {
-            "description": "Referral history unavailable."
+            "description": "Referral storage unavailable."
         },
     },
 )
-def get_my_referral_history(
+def get_referral_history(
     page: int = Query(
-        default=1,
+        1,
         ge=1,
-        description="Page number.",
+        description="One-based page number.",
     ),
     limit: int = Query(
-        default=20,
+        20,
         ge=1,
         le=100,
-        description="Number of records per page.",
+        description="Maximum referrals per page, up to 100.",
     ),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    language: str = Depends(get_request_language),
 ):
     try:
-        history = get_referral_history(
-            db,
-            current_user.id,
-            page=page,
-            limit=limit,
+        owned = or_(
+            Referral.referrer_user_id == current_user.id,
+            Referral.referred_user_id == current_user.id,
         )
 
-        return {
-            "success": True,
-            "message": translate(
-                "referral.history_retrieved_success",
-                language,
-            ),
-            "data": history,
-        }
+        total = db.scalar(
+            select(func.count())
+            .select_from(Referral)
+            .where(owned)
+        ) or 0
+
+        rows = db.execute(
+            select(Referral, ReferralReward)
+            .outerjoin(
+                ReferralReward,
+                (
+                    (
+                        ReferralReward.referral_id
+                        == Referral.id
+                    )
+                    & (
+                        ReferralReward.user_id
+                        == current_user.id
+                    )
+                    & (
+                        ReferralReward.status == "credited"
+                    )
+                ),
+            )
+            .where(owned)
+            .order_by(
+                Referral.created_at.desc(),
+                Referral.id.desc(),
+            )
+            .offset((page - 1) * limit)
+            .limit(limit)
+        ).all()
+
+        items = [
+            {
+                **ReferralData.model_validate(
+                    row
+                ).model_dump(),
+
+                "role": (
+                    "referrer"
+                    if row.referrer_user_id == current_user.id
+                    else "referred"
+                ),
+
+                "coins_earned": (
+                    reward.coins if reward else 0
+                ),
+
+                "wallet_transaction_id": (
+                    reward.wallet_transaction_id
+                    if reward
+                    else None
+                ),
+            }
+            for row, reward in rows
+        ]
+
+        return ReferralHistoryResponse(
+            data={
+                "items": items,
+                "total": total,
+                "page": page,
+                "limit": limit,
+            }
+        )
 
     except SQLAlchemyError as exc:
         db.rollback()
 
-        logger.error(
-            "Referral history unavailable: %s",
+        logger.warning(
+            "Referral history retrieval failed (%s)",
             type(exc).__name__,
         )
 
         raise LocalizedHTTPException(
-            status_code=503,
-            message_key="referral.history_retrieve_failed",
-        )
+            503,
+            "referral.storage_unavailable",
+        ) from exc
 
 
 # --------------------------------------------------
-# POST validate referral code
+# VALIDATE REFERRAL CODE
 # --------------------------------------------------
-
 
 @router.post(
     "/validate",
-    response_model=ReferralValidateResponse,
-    summary="Validate a referral code",
+    response_model=ReferralValidationResponse,
+    summary="Validate Referral Code",
     description=(
-        "Check whether a referral code exists, is active "
-        "and belongs to an active user. Authentication "
-        "is not required. Validation does not claim "
-        "the referral or distribute rewards."
+        "Checks whether a normalized referral code belongs "
+        "to another active user and is enabled. Validation "
+        "never attributes a referral or credits coins."
     ),
     responses={
-        422: {
-            "description": "Invalid referral code format."
-        },
         503: {
-            "description": "Referral validation unavailable."
+            "description": "Referral storage unavailable."
         },
     },
 )
-def validate_code(
-    request: ReferralValidateRequest,
+def validate_referral(
+    request: ReferralCodeRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    language: str = Depends(get_request_language),
 ):
     try:
-        validate_referral_code(
+        code = active_code(
             db,
             request.referral_code,
         )
 
-        return {
-            "success": True,
-            "message": translate(
-                "referral.code_valid",
-                language,
-            ),
-            "data": {
-                "referral_code": request.referral_code,
-                "is_valid": True,
-            },
-        }
-
-    except InvalidReferralCodeError:
-        return {
-            "success": True,
-            "message": translate(
-                "referral.code_invalid",
-                language,
-            ),
-            "data": {
-                "referral_code": request.referral_code,
-                "is_valid": False,
-            },
-        }
+        return ReferralValidationResponse(
+            data={
+                "valid": (
+                    code is not None
+                    and code.user_id != current_user.id
+                )
+            }
+        )
 
     except SQLAlchemyError as exc:
         db.rollback()
 
-        logger.error(
-            "Referral validation unavailable: %s",
+        logger.warning(
+            "Referral code validation failed (%s)",
             type(exc).__name__,
         )
 
         raise LocalizedHTTPException(
-            status_code=503,
-            message_key="referral.validation_failed",
+            503,
+            "referral.storage_unavailable",
+        ) from exc
+
+
+# --------------------------------------------------
+# CLAIM REFERRAL CODE
+# --------------------------------------------------
+
+@router.post(
+    "/claim",
+    response_model=ReferralClaimResponse,
+    status_code=201,
+    summary="Claim Referral Code",
+    description=(
+        "Associates the authenticated newly registered account "
+        "with exactly one referrer during its server-issued "
+        "claim window. Existing accounts and self-referrals "
+        "are rejected. No reward is credited here."
+    ),
+    responses={
+        403: {
+            "description": "Account is not eligible."
+        },
+        404: {
+            "description": "Code is invalid or inactive."
+        },
+        409: {
+            "description": "Referral already claimed."
+        },
+        503: {
+            "description": "Referral storage unavailable."
+        },
+    },
+)
+def claim_my_referral(
+    request: ReferralCodeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        referral = claim_referral(
+            db,
+            current_user.id,
+            request.referral_code,
         )
+
+        response = ReferralClaimResponse(
+            data=ReferralData.model_validate(referral)
+        )
+
+        db.commit()
+
+        return response
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except SQLAlchemyError as exc:
+        db.rollback()
+
+        logger.warning(
+            "Referral claim failed (%s)",
+            type(exc).__name__,
+        )
+
+        raise LocalizedHTTPException(
+            503,
+            "referral.storage_unavailable",
+        ) from exc

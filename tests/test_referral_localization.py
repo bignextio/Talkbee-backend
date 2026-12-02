@@ -1,7 +1,6 @@
+"""BIGNEXT-57: Localized referral errors and transaction handling."""
 
-"""BIGNEXT-52: Multilingual referral API tests."""
-
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -10,56 +9,101 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.main import app
+from app.api.routes import referrals
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.localization import load_translations, translate
-from app.api.routes import referrals
-
-from app.services.referral_service import (
-    InvalidReferralCodeError,
-    ReferralUserNotFoundError,
-    ReferralUserInactiveError,
-    ReferralCodeGenerationError,
-)
+from app.main import app
 
 
 LANGUAGES = ["en", "ml", "kn", "hi", "ta", "te"]
 
-BASE_URL = "/api/v1/referrals"
+BASE_URL = "/referrals"
 
-VALID_CODE = "TB8K4M2XP"
+VALID_CODE = "A1B2C3D4E5"
+
+STORAGE_KEY = "referral.storage_unavailable"
+
+CLAIM_ERRORS = [
+    (
+        "missing_user",
+        403,
+        "referral.claim_active_account_required",
+    ),
+    (
+        "inactive_user",
+        403,
+        "referral.claim_active_account_required",
+    ),
+    (
+        "duplicate",
+        409,
+        "referral.claim_already_claimed",
+    ),
+    (
+        "existing",
+        403,
+        "referral.claim_window_expired",
+    ),
+    (
+        "expired",
+        403,
+        "referral.claim_window_expired",
+    ),
+    (
+        "invalid_code",
+        404,
+        "referral.claim_invalid_code",
+    ),
+    (
+        "self_referral",
+        422,
+        "referral.claim_self_referral",
+    ),
+    (
+        "paid_call",
+        403,
+        "referral.claim_after_paid_call",
+    ),
+]
+
+STORAGE_ENDPOINTS = [
+    ("GET", "/me"),
+    ("GET", "/me/stats"),
+    ("GET", "/history"),
+    ("POST", "/validate"),
+    ("POST", "/claim"),
+]
+
+REQUIRED_KEYS = {
+    STORAGE_KEY,
+    "referral.claim_active_account_required",
+    "referral.claim_already_claimed",
+    "referral.claim_window_expired",
+    "referral.claim_invalid_code",
+    "referral.claim_self_referral",
+    "referral.claim_after_paid_call",
+    "referral.claim_existing_account",
+}
+
+
+# --------------------------------------------------
+# TEST FIXTURE
+# --------------------------------------------------
 
 
 @pytest.fixture
 def referral_environment(monkeypatch):
-    """Mock referral services and authentication."""
-
     db = MagicMock()
 
     user = SimpleNamespace(
         id=uuid4(),
         is_active=True,
+        referral_claim_expires_at=(
+            datetime.now(timezone.utc)
+            + timedelta(hours=1)
+        ),
     )
-
-    code = SimpleNamespace(
-        referral_code=VALID_CODE,
-        is_active=True,
-        created_at=datetime.now(timezone.utc),
-    )
-
-    stats = {
-        "total_referrals": 5,
-        "successful_referrals": 2,
-        "total_coins_earned": 100,
-    }
-
-    history = {
-        "items": [],
-        "total": 0,
-        "page": 1,
-        "limit": 20,
-    }
 
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -73,35 +117,6 @@ def referral_environment(monkeypatch):
         lambda: user,
     )
 
-    code_service = MagicMock(return_value=code)
-    stats_service = MagicMock(return_value=stats)
-    history_service = MagicMock(return_value=history)
-    validate_service = MagicMock(return_value=code)
-
-    monkeypatch.setattr(
-        referrals,
-        "get_or_create_referral_code",
-        code_service,
-    )
-
-    monkeypatch.setattr(
-        referrals,
-        "get_referral_stats",
-        stats_service,
-    )
-
-    monkeypatch.setattr(
-        referrals,
-        "get_referral_history",
-        history_service,
-    )
-
-    monkeypatch.setattr(
-        referrals,
-        "validate_referral_code",
-        validate_service,
-    )
-
     client = TestClient(app)
 
     try:
@@ -109,16 +124,14 @@ def referral_environment(monkeypatch):
             client=client,
             db=db,
             user=user,
-            code=code,
-            stats=stats,
-            history=history,
-            code_service=code_service,
-            stats_service=stats_service,
-            history_service=history_service,
-            validate_service=validate_service,
         )
     finally:
         client.close()
+
+
+# --------------------------------------------------
+# HELPER FUNCTIONS
+# --------------------------------------------------
 
 
 def assert_localized_message(
@@ -126,8 +139,6 @@ def assert_localized_message(
     message_key,
     language,
 ):
-    """Verify translation availability and accuracy."""
-
     translations = load_translations(language)
 
     assert message_key in translations
@@ -145,206 +156,204 @@ def assert_localized_message(
         ]
 
 
-# --------------------------------------------------
-# Localized success responses
-# --------------------------------------------------
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_code_success_localized(
-    referral_environment,
-    language,
+def send_request(
+    env,
+    method,
+    endpoint,
+    language=None,
 ):
-    env = referral_environment
+    headers = {}
 
-    response = env.client.get(
-        f"{BASE_URL}/me",
-        headers={"Accept-Language": language},
+    if language is not None:
+        headers["Accept-Language"] = language
+
+    kwargs = {"headers": headers}
+
+    if method == "POST":
+        kwargs["json"] = {
+            "referral_code": VALID_CODE,
+        }
+
+    return env.client.request(
+        method,
+        f"{BASE_URL}{endpoint}",
+        **kwargs,
     )
 
-    assert response.status_code == 200
 
-    body = response.json()
-
-    assert body["success"] is True
-
-    assert_localized_message(
-        body["message"],
-        "referral.code_retrieved_success",
-        language,
-    )
-
-    assert body["data"]["referral_code"] == VALID_CODE
-    assert body["data"]["is_active"] is True
-
-    env.db.commit.assert_called_once()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_stats_success_localized(
-    referral_environment,
-    language,
+def simulate_database_failure(
+    env,
+    monkeypatch,
+    endpoint,
 ):
-    env = referral_environment
-
-    response = env.client.get(
-        f"{BASE_URL}/me/stats",
-        headers={"Accept-Language": language},
+    error = SQLAlchemyError(
+        "Simulated database failure"
     )
 
-    assert response.status_code == 200
+    if endpoint == "/me":
+        monkeypatch.setattr(
+            referrals,
+            "get_user_code",
+            MagicMock(side_effect=error),
+        )
 
-    body = response.json()
+    elif endpoint == "/validate":
+        monkeypatch.setattr(
+            referrals,
+            "active_code",
+            MagicMock(side_effect=error),
+        )
 
-    assert body["success"] is True
-    assert body["data"] == env.stats
+    elif endpoint == "/claim":
+        monkeypatch.setattr(
+            referrals,
+            "claim_referral",
+            MagicMock(side_effect=error),
+        )
 
-    assert_localized_message(
-        body["message"],
-        "referral.stats_retrieved_success",
-        language,
-    )
-
-    env.db.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_history_success_localized(
-    referral_environment,
-    language,
-):
-    env = referral_environment
-
-    response = env.client.get(
-        f"{BASE_URL}/history",
-        headers={"Accept-Language": language},
-    )
-
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["success"] is True
-    assert body["data"] == env.history
-
-    assert_localized_message(
-        body["message"],
-        "referral.history_retrieved_success",
-        language,
-    )
-
-    env.db.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_valid_referral_code_localized(
-    referral_environment,
-    language,
-):
-    env = referral_environment
-
-    response = env.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": VALID_CODE},
-        headers={"Accept-Language": language},
-    )
-
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["success"] is True
-    assert body["data"]["is_valid"] is True
-
-    assert_localized_message(
-        body["message"],
-        "referral.code_valid",
-        language,
-    )
-
-    env.db.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_invalid_referral_code_localized(
-    referral_environment,
-    language,
-):
-    env = referral_environment
-
-    env.validate_service.side_effect = (
-        InvalidReferralCodeError("Invalid referral code")
-    )
-
-    response = env.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": VALID_CODE},
-        headers={"Accept-Language": language},
-    )
-
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["success"] is True
-    assert body["data"]["is_valid"] is False
-
-    assert_localized_message(
-        body["message"],
-        "referral.code_invalid",
-        language,
-    )
-
-    env.db.commit.assert_not_called()
+    else:
+        env.db.scalar.side_effect = error
 
 
 # --------------------------------------------------
-# Localized error responses
+# LOCALIZED DATABASE ERRORS
 # --------------------------------------------------
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 @pytest.mark.parametrize(
-    "error_class, status_code, message_key",
-    [
-        (
-            ReferralUserNotFoundError,
-            404,
-            "referral.user_not_found",
-        ),
-        (
-            ReferralUserInactiveError,
-            403,
-            "referral.user_inactive",
-        ),
-        (
-            ReferralCodeGenerationError,
-            503,
-            "referral.code_retrieve_failed",
-        ),
-        (
-            SQLAlchemyError,
-            503,
-            "referral.code_retrieve_failed",
-        ),
-    ],
+    "method, endpoint",
+    STORAGE_ENDPOINTS,
 )
-def test_referral_code_errors_localized(
+def test_referral_storage_errors_localized(
+    referral_environment,
+    monkeypatch,
+    language,
+    method,
+    endpoint,
+):
+    env = referral_environment
+
+    simulate_database_failure(
+        env,
+        monkeypatch,
+        endpoint,
+    )
+
+    response = send_request(
+        env,
+        method,
+        endpoint,
+        language,
+    )
+
+    assert response.status_code == 503
+
+    assert_localized_message(
+        response.json()["detail"],
+        STORAGE_KEY,
+        language,
+    )
+
+    assert "Simulated database failure" not in response.text
+
+    env.db.rollback.assert_called_once()
+    env.db.commit.assert_not_called()
+
+
+# --------------------------------------------------
+# LOCALIZED REFERRAL CLAIM BUSINESS ERRORS
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize(
+    "scenario, status_code, message_key",
+    CLAIM_ERRORS,
+)
+def test_referral_claim_errors_localized(
     referral_environment,
     language,
-    error_class,
+    scenario,
     status_code,
     message_key,
 ):
     env = referral_environment
 
-    env.code_service.side_effect = error_class(
-        "Simulated referral error"
+    user = env.user
+
+    owner = SimpleNamespace(
+        user_id=uuid4(),
+        referral_code=VALID_CODE,
+        is_active=True,
     )
 
-    response = env.client.get(
-        f"{BASE_URL}/me",
-        headers={"Accept-Language": language},
+    if scenario == "missing_user":
+        env.db.scalar.side_effect = [
+            None,
+        ]
+
+    elif scenario == "inactive_user":
+        user.is_active = False
+
+        env.db.scalar.side_effect = [
+            user,
+        ]
+
+    elif scenario == "duplicate":
+        env.db.scalar.side_effect = [
+            user,
+            uuid4(),
+        ]
+
+    elif scenario == "existing":
+        user.referral_claim_expires_at = None
+
+        env.db.scalar.side_effect = [
+            user,
+            None,
+        ]
+
+    elif scenario == "expired":
+        user.referral_claim_expires_at = (
+            datetime.now(timezone.utc)
+            - timedelta(hours=1)
+        )
+
+        env.db.scalar.side_effect = [
+            user,
+            None,
+        ]
+
+    elif scenario == "invalid_code":
+        env.db.scalar.side_effect = [
+            user,
+            None,
+            None,
+        ]
+
+    elif scenario == "self_referral":
+        owner.user_id = user.id
+
+        env.db.scalar.side_effect = [
+            user,
+            None,
+            owner,
+        ]
+
+    elif scenario == "paid_call":
+        env.db.scalar.side_effect = [
+            user,
+            None,
+            owner,
+            uuid4(),
+        ]
+
+    response = send_request(
+        env,
+        "POST",
+        "/claim",
+        language,
     )
 
     assert response.status_code == status_code
@@ -357,87 +366,56 @@ def test_referral_code_errors_localized(
 
     env.db.rollback.assert_called_once()
     env.db.commit.assert_not_called()
+    env.db.add.assert_not_called()
+    env.db.flush.assert_not_called()
 
 
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_stats_error_localized(
+# --------------------------------------------------
+# DEFAULT LANGUAGE AND LANGUAGE FALLBACK
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "language, expected_language",
+    [
+        (None, "en"),
+        ("fr", "en"),
+        ("de", "en"),
+        ("ml-IN", "ml"),
+        ("hi-IN", "hi"),
+        ("kn-IN", "kn"),
+        ("ta-IN", "ta"),
+        ("te-IN", "te"),
+        ("fr,ml;q=0.9,en;q=0.5", "ml"),
+    ],
+)
+def test_referral_language_selection(
     referral_environment,
+    monkeypatch,
     language,
+    expected_language,
 ):
     env = referral_environment
 
-    env.stats_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
+    simulate_database_failure(
+        env,
+        monkeypatch,
+        "/me",
     )
 
-    response = env.client.get(
-        f"{BASE_URL}/me/stats",
-        headers={"Accept-Language": language},
+    response = send_request(
+        env,
+        "GET",
+        "/me",
+        language,
     )
 
     assert response.status_code == 503
 
     assert_localized_message(
         response.json()["detail"],
-        "referral.stats_retrieve_failed",
-        language,
-    )
-
-    env.db.rollback.assert_called_once()
-    env.db.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_history_error_localized(
-    referral_environment,
-    language,
-):
-    env = referral_environment
-
-    env.history_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
-
-    response = env.client.get(
-        f"{BASE_URL}/history",
-        headers={"Accept-Language": language},
-    )
-
-    assert response.status_code == 503
-
-    assert_localized_message(
-        response.json()["detail"],
-        "referral.history_retrieve_failed",
-        language,
-    )
-
-    env.db.rollback.assert_called_once()
-    env.db.commit.assert_not_called()
-
-
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_referral_validation_error_localized(
-    referral_environment,
-    language,
-):
-    env = referral_environment
-
-    env.validate_service.side_effect = SQLAlchemyError(
-        "Database unavailable"
-    )
-
-    response = env.client.post(
-        f"{BASE_URL}/validate",
-        json={"referral_code": VALID_CODE},
-        headers={"Accept-Language": language},
-    )
-
-    assert response.status_code == 503
-
-    assert_localized_message(
-        response.json()["detail"],
-        "referral.validation_failed",
-        language,
+        STORAGE_KEY,
+        expected_language,
     )
 
     env.db.rollback.assert_called_once()
@@ -445,48 +423,34 @@ def test_referral_validation_error_localized(
 
 
 # --------------------------------------------------
-# Default language and fallback
+# TRANSLATION KEY COMPLETENESS
 # --------------------------------------------------
 
 
-def test_referral_default_language(
-    referral_environment,
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_required_referral_translations_exist(
+    language,
 ):
-    env = referral_environment
+    translations = load_translations(language)
 
-    response = env.client.get(
-        f"{BASE_URL}/me",
+    assert REQUIRED_KEYS.issubset(
+        translations.keys()
     )
 
-    assert response.status_code == 200
+    for key in REQUIRED_KEYS:
+        message = translations[key]
 
-    assert_localized_message(
-        response.json()["message"],
-        "referral.code_retrieved_success",
-        "en",
-    )
+        assert isinstance(message, str)
+        assert message.strip()
+        assert message != key
+        assert "\ufffd" not in message
+        assert "??" not in message
 
 
-def test_unsupported_language_falls_back_to_english(
-    referral_environment,
-):
-    env = referral_environment
-
-    response = env.client.get(
-        f"{BASE_URL}/me",
-        headers={"Accept-Language": "fr"},
-    )
-
-    assert response.status_code == 200
-
-    assert_localized_message(
-        response.json()["message"],
-        "referral.code_retrieved_success",
-        "en",
-    )
 # --------------------------------------------------
-# BIGNEXT-52: REFERRAL TRANSLATION UNICODE INTEGRITY
+# TRANSLATION UNICODE INTEGRITY
 # --------------------------------------------------
+
 
 @pytest.mark.parametrize(
     "language, script_start, script_end",
@@ -505,33 +469,30 @@ def test_referral_translation_unicode_integrity(
 ):
     translations = load_translations(language)
 
-    referral_messages = {
-        key: value
-        for key, value in translations.items()
-        if key.startswith("referral.")
-    }
+    for key in REQUIRED_KEYS:
+        assert key in translations
 
-    assert len(referral_messages) >= 15
+        message = translations[key]
 
-    for key, message in referral_messages.items():
         assert isinstance(message, str)
-        assert message.strip(), f"{language}: {key} is empty"
+        assert message.strip()
 
         assert not message.isascii(), (
-            f"{language}: {key} contains only ASCII characters"
+            f"{language}: {key} contains only ASCII"
         )
 
         assert "\ufffd" not in message, (
-            f"{language}: {key} contains replacement characters"
+            f"{language}: {key} contains corrupted text"
         )
 
         assert "??" not in message, (
-            f"{language}: {key} contains corrupted characters"
+            f"{language}: {key} contains corrupted text"
         )
 
         assert any(
             script_start <= ord(character) <= script_end
             for character in message
         ), (
-            f"{language}: {key} is missing expected script characters"
+            f"{language}: {key} is missing "
+            "expected script characters"
         )

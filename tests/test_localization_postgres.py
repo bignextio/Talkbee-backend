@@ -145,7 +145,7 @@ def test_language_persistence_postgres(language_api, language):
     assert profile_response.status_code == 200
 
     assert (
-        profile_response.json()["preferred_language"]
+        profile_response.json()["data"]["preferred_language"]
         == language
     )
 

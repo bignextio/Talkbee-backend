@@ -1,42 +1,61 @@
-
-"""BIGNEXT-52: Referral registration API tests."""
+"""Referral attribution tests for Google registration."""
 
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.core.database import get_db
-from app.core.localization import load_translations, translate
 from app.api.routes import auth
-
-from app.services.referral_service import (
-    InvalidReferralCodeError,
-    SelfReferralError,
-    ReferralAlreadyClaimedError,
-    ReferralEligibilityError,
-    ReferralCodeGenerationError,
-)
+from app.core.database import get_db
+from app.core.exceptions import LocalizedHTTPException
+from app.core.localization import translate, load_translations
+from app.main import app
 
 
 GOOGLE_URL = "/api/v1/auth/google"
-VALID_CODE = "TB8K4M2XP"
+VALID_CODE = "AB12345678"
+
+LANGUAGES = ["en", "ml", "hi", "kn", "ta", "te"]
 
 
 @pytest.fixture
 def context(monkeypatch):
-    db = Mock()
+    db = MagicMock()
 
     user = SimpleNamespace(
         id=uuid4(),
-        google_id="test-google-subject",
-        email="referral-user@example.test",
+        google_id="test-google-user",
+        email="referral@example.test",
         name="Referral Test User",
         profile_picture=None,
         is_active=True,
+    )
+
+    google_user = {
+        "google_id": user.google_id,
+        "email": user.email,
+        "name": user.name,
+        "profile_picture": None,
+    }
+
+    verify_service = MagicMock(
+        return_value=google_user
+    )
+
+    user_service = MagicMock(
+        return_value=(user, True)
+    )
+
+    claim_service = MagicMock()
+
+    access_service = MagicMock(
+        return_value="mock-access-token"
+    )
+
+    refresh_service = MagicMock(
+        return_value="mock-refresh-token"
     )
 
     monkeypatch.setitem(
@@ -45,31 +64,10 @@ def context(monkeypatch):
         lambda: db,
     )
 
-    verifier = Mock(
-        return_value={
-            "google_id": user.google_id,
-            "email": user.email,
-            "name": user.name,
-            "profile_picture": None,
-        }
-    )
-
-    user_service = Mock(return_value=(user, True))
-    claim_service = Mock()
-    code_service = Mock()
-
-    access_service = Mock(
-        return_value="mock-access-token"
-    )
-
-    refresh_service = Mock(
-        return_value="mock-refresh-token"
-    )
-
     monkeypatch.setattr(
         auth,
         "verify_google_token",
-        verifier,
+        verify_service,
     )
 
     monkeypatch.setattr(
@@ -82,12 +80,6 @@ def context(monkeypatch):
         auth,
         "claim_referral",
         claim_service,
-    )
-
-    monkeypatch.setattr(
-        auth,
-        "get_or_create_referral_code",
-        code_service,
     )
 
     monkeypatch.setattr(
@@ -109,225 +101,211 @@ def context(monkeypatch):
             client=client,
             db=db,
             user=user,
-            verifier=verifier,
+            google_user=google_user,
+            verify_service=verify_service,
             user_service=user_service,
             claim_service=claim_service,
-            code_service=code_service,
             access_service=access_service,
             refresh_service=refresh_service,
         )
+
     finally:
         client.close()
 
 
-def register(context, **extra_fields):
-    payload = {
-        "id_token": "mock-google-token",
-        **extra_fields,
-    }
-
+def register(context, language="en", **fields):
     return context.client.post(
         GOOGLE_URL,
-        json=payload,
-        headers={"Accept-Language": "en"},
+        json={
+            "id_token": "mock-google-token",
+            **fields,
+        },
+        headers={
+            "Accept-Language": language,
+        },
     )
 
 
-def assert_successful_registration(context, response):
-    assert response.status_code == 201
+def assert_successful_authentication(
+    context,
+    response,
+    is_new_user=True,
+    language="en",
+):
+    assert response.status_code == (
+        201 if is_new_user else 200
+    )
 
     body = response.json()
 
     assert body["success"] is True
-    assert body["is_new_user"] is True
-    assert body["user"]["id"] == str(context.user.id)
+    assert body["is_new_user"] is is_new_user
 
-    assert body["tokens"]["access_token"] == (
-        "mock-access-token"
+    message_key = (
+        "auth.registration_success"
+        if is_new_user
+        else "auth.login_success"
     )
 
-    assert body["tokens"]["refresh_token"] == (
-        "mock-refresh-token"
+    assert body["message"] == translate(
+        message_key,
+        language,
     )
 
-    context.db.commit.assert_called_once()
-    context.db.rollback.assert_not_called()
+    assert body["user"]["id"] == str(
+        context.user.id
+    )
 
-    context.code_service.assert_called_once_with(
+    assert body["user"]["email"] == (
+        context.user.email
+    )
+
+    assert body["tokens"] == {
+        "access_token": "mock-access-token",
+        "refresh_token": "mock-refresh-token",
+        "token_type": "bearer",
+        "expires_in": (
+            auth.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        ),
+    }
+
+    context.verify_service.assert_called_once_with(
+        "mock-google-token"
+    )
+
+    context.user_service.assert_called_once_with(
+        context.db,
+        context.google_user,
+    )
+
+    context.access_service.assert_called_once_with(
+        context.user.id
+    )
+
+    context.refresh_service.assert_called_once_with(
         context.db,
         context.user.id,
     )
+
+    context.db.commit.assert_called_once()
+
+    context.db.refresh.assert_called_once_with(
+        context.user
+    )
+
+    context.db.rollback.assert_not_called()
 
 
 def assert_registration_rejected(
     context,
     response,
-    expected_status,
+    status_code,
 ):
-    assert response.status_code == expected_status
+    assert response.status_code == status_code
+
+    assert "tokens" not in response.json()
 
     context.db.rollback.assert_called_once()
     context.db.commit.assert_not_called()
 
-    context.code_service.assert_not_called()
     context.access_service.assert_not_called()
     context.refresh_service.assert_not_called()
 
 
 # --------------------------------------------------
-# Successful registration
+# Successful registration and login
 # --------------------------------------------------
 
 
-def test_registration_without_referral_code(context):
-    response = register(context)
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_registration_without_referral(
+    context,
+    language,
+):
+    response = register(
+        context,
+        language=language,
+    )
 
-    assert_successful_registration(context, response)
+    assert_successful_authentication(
+        context,
+        response,
+        language=language,
+    )
 
     context.claim_service.assert_not_called()
 
 
-def test_registration_with_valid_referral_code(context):
-    response = register(
-        context,
-        referral_code=VALID_CODE,
-    )
-
-    assert_successful_registration(context, response)
-
-    context.claim_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        VALID_CODE,
-        is_new_user=True,
-    )
-
-
-@pytest.mark.parametrize(
-    "referral_code",
-    [
-        "tb8k4m2xp",
-        " TB8K4M2XP ",
-        " tb8k4m2xp ",
-    ],
-)
-def test_registration_normalizes_referral_code(
-    context,
-    referral_code,
-):
-    response = register(
-        context,
-        referral_code=referral_code,
-    )
-
-    assert_successful_registration(context, response)
-
-    context.claim_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        VALID_CODE,
-        is_new_user=True,
-    )
-
-
-def test_registration_accepts_null_referral_code(context):
+def test_registration_with_null_referral(context):
     response = register(
         context,
         referral_code=None,
     )
 
-    assert_successful_registration(context, response)
+    assert_successful_authentication(
+        context,
+        response,
+    )
 
     context.claim_service.assert_not_called()
 
 
-# --------------------------------------------------
-# Request validation
-# --------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "referral_code",
-    [
-        "",
-        "   ",
-        "ABC123",
-        "TB123",
-        "TBABCDEFGH",
-        "TB0000000",
-        "TB1111111",
-        "TBIIIIIII",
-        "TBOOOOOOO",
-        "TBABC@123",
-        123456789,
-    ],
-)
-def test_registration_rejects_invalid_code_format(
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_registration_with_valid_referral(
     context,
-    referral_code,
+    language,
 ):
     response = register(
         context,
-        referral_code=referral_code,
-    )
-
-    assert response.status_code == 422
-
-    context.verifier.assert_not_called()
-    context.user_service.assert_not_called()
-    context.claim_service.assert_not_called()
-    context.code_service.assert_not_called()
-    context.db.commit.assert_not_called()
-
-
-# --------------------------------------------------
-# Referral error handling
-# --------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "error_class, expected_status",
-    [
-        (InvalidReferralCodeError, 400),
-        (SelfReferralError, 400),
-        (ReferralAlreadyClaimedError, 409),
-        (ReferralEligibilityError, 403),
-    ],
-)
-def test_registration_handles_referral_errors(
-    context,
-    error_class,
-    expected_status,
-):
-    context.claim_service.side_effect = error_class(
-        "Test referral error"
-    )
-
-    response = register(
-        context,
+        language=language,
         referral_code=VALID_CODE,
     )
 
-    assert_registration_rejected(
+    assert_successful_authentication(
         context,
         response,
-        expected_status,
+        language=language,
     )
 
     context.claim_service.assert_called_once_with(
         context.db,
         context.user.id,
         VALID_CODE,
-        is_new_user=True,
     )
 
 
-# --------------------------------------------------
-# Existing-user login
-# --------------------------------------------------
+@pytest.mark.parametrize(
+    "code",
+    [
+        "ab12345678",
+        " AB12345678 ",
+        " ab12345678 ",
+    ],
+)
+def test_registration_normalizes_referral_code(
+    context,
+    code,
+):
+    response = register(
+        context,
+        referral_code=code,
+    )
+
+    assert_successful_authentication(
+        context,
+        response,
+    )
+
+    context.claim_service.assert_called_once_with(
+        context.db,
+        context.user.id,
+        VALID_CODE,
+    )
 
 
-def test_existing_user_login_without_referral(context):
+def test_existing_account_login_without_referral(
+    context,
+):
     context.user_service.return_value = (
         context.user,
         False,
@@ -335,34 +313,33 @@ def test_existing_user_login_without_referral(context):
 
     response = register(context)
 
-    assert response.status_code == 200
-
-    body = response.json()
-
-    assert body["success"] is True
-    assert body["is_new_user"] is False
+    assert_successful_authentication(
+        context,
+        response,
+        is_new_user=False,
+    )
 
     context.claim_service.assert_not_called()
-    context.code_service.assert_not_called()
-
-    context.db.commit.assert_called_once()
-    context.db.rollback.assert_not_called()
 
 
-def test_existing_user_cannot_claim_referral(context):
+# --------------------------------------------------
+# Existing accounts cannot claim at login
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_existing_account_referral_rejected(
+    context,
+    language,
+):
     context.user_service.return_value = (
         context.user,
         False,
     )
 
-    context.claim_service.side_effect = (
-        ReferralEligibilityError(
-            "Existing user is not eligible."
-        )
-    )
-
     response = register(
         context,
+        language=language,
         referral_code=VALID_CODE,
     )
 
@@ -372,31 +349,22 @@ def test_existing_user_cannot_claim_referral(context):
         403,
     )
 
-    context.claim_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        VALID_CODE,
-        is_new_user=False,
-    )
+    assert response.json() == {
+        "detail": translate(
+            "referral.claim_existing_account",
+            language,
+        )
+    }
+
+    context.claim_service.assert_not_called()
 
 
-# --------------------------------------------------
-# Client-side eligibility manipulation
-# --------------------------------------------------
-
-
-def test_client_cannot_override_new_user_eligibility(
+def test_client_cannot_override_new_user_status(
     context,
 ):
     context.user_service.return_value = (
         context.user,
         False,
-    )
-
-    context.claim_service.side_effect = (
-        ReferralEligibilityError(
-            "Existing user is not eligible."
-        )
     )
 
     response = register(
@@ -411,12 +379,7 @@ def test_client_cannot_override_new_user_eligibility(
         403,
     )
 
-    context.claim_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        VALID_CODE,
-        is_new_user=False,
-    )
+    context.claim_service.assert_not_called()
 
 
 def test_client_cannot_override_referred_user_id(
@@ -428,13 +391,120 @@ def test_client_cannot_override_referred_user_id(
         referred_user_id=str(uuid4()),
     )
 
-    assert_successful_registration(context, response)
+    assert_successful_authentication(
+        context,
+        response,
+    )
 
     context.claim_service.assert_called_once_with(
         context.db,
         context.user.id,
         VALID_CODE,
-        is_new_user=True,
+    )
+
+
+# --------------------------------------------------
+# Invalid referral request validation
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "",
+        "   ",
+        "ABC123",
+        "TB8K4M2XP",
+        "ABCDEFGHIJK",
+        "AB123@5678",
+        1234567890,
+    ],
+)
+def test_malformed_registration_referral(
+    context,
+    code,
+):
+    response = register(
+        context,
+        referral_code=code,
+    )
+
+    assert response.status_code == 422
+
+    context.verify_service.assert_not_called()
+    context.user_service.assert_not_called()
+    context.claim_service.assert_not_called()
+
+    context.access_service.assert_not_called()
+    context.refresh_service.assert_not_called()
+    context.db.commit.assert_not_called()
+
+
+# --------------------------------------------------
+# Referral errors and localization
+# --------------------------------------------------
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize(
+    ("status_code", "message_key"),
+    [
+        (404, "referral.claim_invalid_code"),
+        (422, "referral.claim_self_referral"),
+        (409, "referral.claim_already_claimed"),
+        (403, "referral.claim_active_account_required"),
+        (403, "referral.claim_window_expired"),
+        (403, "referral.claim_after_paid_call"),
+    ],
+)
+def test_referral_registration_error_localization(
+    context,
+    language,
+    status_code,
+    message_key,
+):
+    context.claim_service.side_effect = (
+        LocalizedHTTPException(
+            status_code,
+            message_key,
+        )
+    )
+
+    response = register(
+        context,
+        language=language,
+        referral_code=VALID_CODE,
+    )
+
+    assert_registration_rejected(
+        context,
+        response,
+        status_code,
+    )
+
+    translations = load_translations(language)
+
+    assert message_key in translations
+
+    assert response.json() == {
+        "detail": translations[message_key],
+    }
+
+    assert translations[message_key] == translate(
+        message_key,
+        language,
+    )
+
+    if language != "en":
+        assert translations[message_key] != translate(
+            message_key,
+            "en",
+        )
+
+    context.claim_service.assert_called_once_with(
+        context.db,
+        context.user.id,
+        VALID_CODE,
     )
 
 
@@ -443,54 +513,83 @@ def test_client_cannot_override_referred_user_id(
 # --------------------------------------------------
 
 
-def test_referral_code_generation_failure(context):
-    context.code_service.side_effect = (
-        ReferralCodeGenerationError(
-            "Unable to generate referral code."
-        )
-    )
-
-    response = register(context)
-
-    assert response.status_code == 500
-
-    context.code_service.assert_called_once()
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
-
-    context.access_service.assert_not_called()
-    context.refresh_service.assert_not_called()
-
-
-def test_code_generation_failure_after_claim(context):
-    context.code_service.side_effect = (
-        ReferralCodeGenerationError(
-            "Unable to generate referral code."
-        )
-    )
-
-    response = register(
-        context,
-        referral_code=VALID_CODE,
-    )
-
-    assert response.status_code == 500
-
-    context.claim_service.assert_called_once()
-    context.code_service.assert_called_once()
-
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
-
-    context.access_service.assert_not_called()
-    context.refresh_service.assert_not_called()
-
-
-def test_refresh_token_failure_rolls_back_registration(
+@pytest.mark.parametrize(
+    "with_referral",
+    [True, False],
+)
+@pytest.mark.parametrize(
+    "failure_target",
+    [
+        "user_service",
+        "access_service",
+        "refresh_service",
+        "commit",
+    ],
+)
+def test_registration_failure_rolls_back(
     context,
+    with_referral,
+    failure_target,
 ):
-    context.refresh_service.side_effect = RuntimeError(
-        "Test refresh token failure."
+    if failure_target == "commit":
+        target = context.db.commit
+    else:
+        target = getattr(context, failure_target)
+
+    target.side_effect = RuntimeError(
+        "Sensitive internal registration error"
+    )
+
+    fields = {}
+
+    if with_referral:
+        fields["referral_code"] = VALID_CODE
+
+    response = register(
+        context,
+        **fields,
+    )
+
+    assert response.status_code == 500
+
+    assert response.json() == {
+        "detail": translate(
+            "auth.google_auth_failed",
+            "en",
+        )
+    }
+
+    assert "Sensitive internal" not in response.text
+
+    assert "tokens" not in response.json()
+
+    context.db.rollback.assert_called_once()
+    context.db.refresh.assert_not_called()
+
+    if failure_target == "commit":
+        context.db.commit.assert_called_once()
+    else:
+        context.db.commit.assert_not_called()
+
+    if with_referral and failure_target != "user_service":
+        context.claim_service.assert_called_once_with(
+            context.db,
+            context.user.id,
+            VALID_CODE,
+        )
+    else:
+        context.claim_service.assert_not_called()
+
+    if failure_target in {
+        "user_service",
+        "access_service",
+    }:
+        context.refresh_service.assert_not_called()
+
+
+def test_unexpected_claim_failure_rolls_back(context):
+    context.claim_service.side_effect = RuntimeError(
+        "Unexpected referral database failure"
     )
 
     response = register(
@@ -498,32 +597,20 @@ def test_refresh_token_failure_rolls_back_registration(
         referral_code=VALID_CODE,
     )
 
-    assert response.status_code == 500
-
-    context.claim_service.assert_called_once()
-    context.code_service.assert_called_once()
-
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
-
-
-def test_commit_failure_rolls_back_registration(context):
-    context.db.commit.side_effect = RuntimeError(
-        "Test database commit failure."
-    )
-
-    response = register(
+    assert_registration_rejected(
         context,
-        referral_code=VALID_CODE,
+        response,
+        500,
     )
 
-    assert response.status_code == 500
+    assert response.json() == {
+        "detail": translate(
+            "auth.google_auth_failed",
+            "en",
+        )
+    }
 
     context.claim_service.assert_called_once()
-    context.code_service.assert_called_once()
-
-    context.db.commit.assert_called_once()
-    context.db.rollback.assert_called_once()
 
 
 # --------------------------------------------------
@@ -536,32 +623,35 @@ def test_referral_claim_runs_before_token_creation(
 ):
     operations = []
 
-    context.claim_service.side_effect = (
-        lambda *args, **kwargs:
+    def create_user(*args, **kwargs):
+        operations.append("create_user")
+        return context.user, True
+
+    def claim(*args, **kwargs):
         operations.append("claim")
-    )
 
-    context.code_service.side_effect = (
-        lambda *args, **kwargs:
-        operations.append("generate_code")
-    )
-
-    def create_token(*args, **kwargs):
+    def create_access(*args, **kwargs):
         operations.append("access_token")
         return "mock-access-token"
 
-    def create_refresh_token(*args, **kwargs):
+    def create_refresh(*args, **kwargs):
         operations.append("refresh_token")
         return "mock-refresh-token"
 
-    context.access_service.side_effect = create_token
+    context.user_service.side_effect = create_user
 
-    context.refresh_service.side_effect = (
-        create_refresh_token
-    )
+    context.claim_service.side_effect = claim
+
+    context.access_service.side_effect = create_access
+
+    context.refresh_service.side_effect = create_refresh
 
     context.db.commit.side_effect = (
         lambda: operations.append("commit")
+    )
+
+    context.db.refresh.side_effect = (
+        lambda user: operations.append("refresh_user")
     )
 
     response = register(
@@ -569,104 +659,16 @@ def test_referral_claim_runs_before_token_creation(
         referral_code=VALID_CODE,
     )
 
-    assert_successful_registration(context, response)
+    assert_successful_authentication(
+        context,
+        response,
+    )
 
     assert operations == [
+        "create_user",
         "claim",
-        "generate_code",
         "access_token",
         "refresh_token",
         "commit",
+        "refresh_user",
     ]
-
-# --------------------------------------------------
-# BIGNEXT-52: REFERRAL REGISTRATION LOCALIZATION
-# --------------------------------------------------
-
-@pytest.mark.parametrize(
-    "language",
-    ["en", "ml", "hi", "kn", "ta", "te"],
-)
-@pytest.mark.parametrize(
-    "error_class, expected_status, message_key",
-    [
-        (
-            InvalidReferralCodeError,
-            400,
-            "referral.claim_invalid_code",
-        ),
-        (
-            SelfReferralError,
-            400,
-            "referral.claim_self_referral",
-        ),
-        (
-            ReferralAlreadyClaimedError,
-            409,
-            "referral.claim_already_claimed",
-        ),
-        (
-            ReferralEligibilityError,
-            403,
-            "referral.claim_not_eligible",
-        ),
-    ],
-)
-def test_referral_registration_error_localization(
-    context,
-    language,
-    error_class,
-    expected_status,
-    message_key,
-):
-    context.claim_service.side_effect = error_class(
-        "Mock referral error"
-    )
-
-    response = context.client.post(
-        GOOGLE_URL,
-        json={
-            "id_token": "mock-google-token",
-            "referral_code": VALID_CODE,
-        },
-        headers={
-            "Accept-Language": language,
-        },
-    )
-
-    assert response.status_code == expected_status
-
-    translations = load_translations(language)
-
-    assert message_key in translations
-
-    expected_message = translations[message_key]
-
-    assert response.json() == {
-        "detail": expected_message,
-    }
-
-    assert expected_message == translate(
-        message_key,
-        language,
-    )
-
-    if language != "en":
-        assert expected_message != translate(
-            message_key,
-            "en",
-        )
-
-    context.claim_service.assert_called_once_with(
-        context.db,
-        context.user.id,
-        VALID_CODE,
-        is_new_user=True,
-    )
-
-    context.db.rollback.assert_called_once()
-    context.db.commit.assert_not_called()
-
-    context.code_service.assert_not_called()
-    context.access_service.assert_not_called()
-    context.refresh_service.assert_not_called()

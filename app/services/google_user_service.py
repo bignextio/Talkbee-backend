@@ -1,8 +1,11 @@
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.user import User
+from app.core.config import settings
 from app.services.wallet_service import get_or_create_wallet
 
 
@@ -55,6 +58,7 @@ def get_or_create_google_user(
         name=google_user.get("name"),
         profile_picture=google_user.get("profile_picture"),
         is_active=True,
+        referral_claim_expires_at=datetime.now(timezone.utc) + timedelta(hours=settings.REFERRAL_CLAIM_WINDOW_HOURS),
     )
 
     try:

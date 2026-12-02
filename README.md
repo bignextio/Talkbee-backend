@@ -3,7 +3,13 @@ Backend service for TalkBee
 
 ## API documentation
 
+Authenticated dashboard profiles, wallet and host summaries, response changes, and verification are documented in [docs/account-profile-api.md](docs/account-profile-api.md).
+
 Run the FastAPI application and open `/docs` for the REST API reference. WebSocket connection, authentication, and event details are documented in [docs/websocket-api.md](docs/websocket-api.md).
+
+Referral endpoints, signup attribution, configurable qualification rules, and test instructions are documented in [docs/referrals-api.md](docs/referrals-api.md).
+
+Post-call host ratings, public review summaries, profile integration, and verification are documented in [docs/host-ratings-api.md](docs/host-ratings-api.md).
 
 Authenticated participants can discover their initiated, ringing, and accepted
 calls using `GET /api/v1/calls/active`, including calls assigned to a host
@@ -20,6 +26,14 @@ restarting processes:
 - `python -m app.workers.call_timeout_worker` for ringing-call timeouts.
 - `python -m app.workers.call_billing_worker` for billing, reconnect expiry, and reconciliation.
 - `python -m app.workers.outbox_worker` for notifications and room cleanup.
+
+Set `LIVEKIT_URL=wss://livekit.appmaker24.com` in the API and worker deployment
+environment. Process environment variables override the local `.env`; update
+deployment secrets or service definitions as applicable, and restart all
+processes after changing them. The participant-token API returns this configured
+URL to both callers and hosts. Keep the public TLS reverse proxy configured for
+WebSocket upgrades to LiveKit and verify an authenticated room join; an
+unauthenticated HTTP response alone does not confirm the upgrade or media flow.
 
 The billing worker scans eligible calls in pages; each scan includes calls
 created up to its start time. Calls becoming eligible after their position

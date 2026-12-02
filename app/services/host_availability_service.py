@@ -109,6 +109,8 @@ async def list_available_hosts(
                     audio_coins_per_minute=host.audio_coins_per_minute,
                     video_coins_per_minute=host.video_coins_per_minute,
                     is_active=host.is_active,
+                    average_rating=getattr(host, "average_rating", 0.0),
+                    total_ratings=getattr(host, "total_ratings", 0),
                     presence=HostPresenceData(
                         # Existing Redis semantics use "available" for online,
                         # accepting calls, and not busy; "online" means opted out.

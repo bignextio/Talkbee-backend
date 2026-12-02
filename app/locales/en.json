@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "User profile retrieved successfully",
     "auth.login_success": "Login successful",
     "auth.registration_success": "Registration successful",
     "auth.logout_success": "Logged out successfully",
@@ -149,8 +150,13 @@
     "referral.stats_retrieve_failed": "Unable to retrieve referral statistics",
     "referral.history_retrieve_failed": "Unable to retrieve referral history",
     "referral.validation_failed": "Unable to validate referral code",
-    "referral.claim_invalid_code": "Invalid or inactive referral code.",
-    "referral.claim_self_referral": "You cannot claim your own referral code.",
-    "referral.claim_already_claimed": "A referral has already been claimed.",
-    "referral.claim_not_eligible": "Only newly registered users can claim referrals."
+    "referral.claim_invalid_code": "Referral code is invalid or inactive",
+    "referral.claim_self_referral": "Self-referrals are not allowed",
+    "referral.claim_already_claimed": "A referral has already been claimed",
+    "referral.claim_not_eligible": "Only newly registered users can claim referrals.",
+    "referral.claim_active_account_required": "Active account required",
+    "referral.claim_window_expired": "Only newly registered users within the claim window may claim a referral",
+    "referral.claim_after_paid_call": "Referral must be claimed before the first completed paid call",
+    "referral.claim_existing_account": "Existing accounts cannot claim a referral during login",
+    "referral.storage_unavailable": "Referral storage is temporarily unavailable"
 }

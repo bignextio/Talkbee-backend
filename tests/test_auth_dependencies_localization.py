@@ -160,16 +160,17 @@ def test_current_user_account_localization(
         },
     )
 
-    assert response.status_code == 401
+    assert response.status_code == (403 if scenario == "inactive_user" else 401)
 
     assert response.json() == {
         "detail": expected_message(
             language,
-            "auth.unauthorized",
+            "auth.account_inactive" if scenario == "inactive_user" else "auth.unauthorized",
         )
     }
 
-    assert response.headers["WWW-Authenticate"] == "Bearer"
+    if scenario == "missing_user":
+        assert response.headers["WWW-Authenticate"] == "Bearer"
 
     db.get.assert_called_once_with(
         dependencies.User,

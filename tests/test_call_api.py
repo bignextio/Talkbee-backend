@@ -4,9 +4,14 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+import jwt
 from pydantic import ValidationError
+from app.core.database import get_db
+from app.core.dependencies import get_current_user, get_livekit_service
 from app.main import app
 from app.schemas.call import CallType, StartCallRequest
+from app.services import call_service
 from app.services.call_service import _participant_for_call, _prepare_call
 from sqlalchemy.exc import InvalidRequestError
 
@@ -77,6 +82,54 @@ def test_call_endpoints_are_registered_in_openapi():
     assert "/api/v1/calls/history" in paths
     assert "/api/v1/calls/active" in paths
     assert "/api/v1/calls/{call_id}" in paths
+
+
+@pytest.mark.parametrize(("role", "call_type"), [("caller", "audio"), ("host", "video")])
+def test_participant_token_endpoint_returns_configured_livekit_url(
+    monkeypatch, role, call_type
+):
+    call_id = uuid4()
+    user_id = uuid4()
+    user = SimpleNamespace(id=user_id, name="Participant")
+    db = object()
+    livekit = MagicMock()
+    livekit.generate_participant_token.return_value = jwt.encode(
+        {"exp": 1893456000}, "test-secret-with-at-least-32-bytes", algorithm="HS256"
+    )
+    details = {
+        "call_id": call_id,
+        "room_name": "test-room",
+        "call_type": call_type,
+        "role": role,
+        "identity": user_id,
+        "participant_name": user.name,
+    }
+    participant_lookup = MagicMock(return_value=details)
+    monkeypatch.setattr(call_service, "_participant_for_call", participant_lookup)
+    monkeypatch.setattr(
+        call_service.settings, "LIVEKIT_URL", "wss://livekit.appmaker24.com"
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db)
+    monkeypatch.setitem(app.dependency_overrides, get_livekit_service, lambda: livekit)
+    # This route test overrides all services; application startup would try to
+    # connect to real Redis/LiveKit, which are outside the behavior under test.
+    client = TestClient(app)
+    try:
+        response = client.post(f"/api/v1/calls/{call_id}/token")
+    finally:
+        client.close()
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["livekit_url"] == "wss://livekit.appmaker24.com"
+    assert data["call_type"] == call_type
+    assert data["participant"]["role"] == role
+    participant_lookup.assert_called_once_with(db, call_id, user)
+    livekit.generate_participant_token.assert_called_once_with(
+        "test-room", str(user_id), user.name, call_type,
+        call_service.settings.LIVEKIT_PARTICIPANT_TOKEN_TTL_SECONDS,
+    )
 
 
 def test_token_participant_resolution_uses_caller_identity_and_stored_room():

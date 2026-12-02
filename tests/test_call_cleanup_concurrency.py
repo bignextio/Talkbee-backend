@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api.routes import livekit_webhooks
 from app.models import Call, Host, User
+from app.models.referral import ReferralCode
 from app.models.outbox_event import OutboxEvent
 from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.services import call_termination_service
@@ -62,14 +63,50 @@ def call_factory(monkeypatch):
     try:
         yield sessions, values
     finally:
-        with sessions.begin() as db:
-            db.execute(delete(OutboxEvent).where(OutboxEvent.aggregate_id == values[0]))
-            db.execute(delete(LiveKitWebhookEvent).where(LiveKitWebhookEvent.id.startswith(str(values[0]))))
-            db.execute(delete(Call).where(Call.id == values[0]))
-            db.execute(delete(Host).where(Host.id == host_id))
-            db.execute(delete(User).where(User.id.in_((caller_id, host_user_id))))
-        engine.dispose()
+        try:
+            with sessions.begin() as db:
+                db.execute(
+                    delete(OutboxEvent).where(
+                        OutboxEvent.aggregate_id == values[0]
+                    )
+                )
+                db.execute(
+                    delete(LiveKitWebhookEvent).where(
+                        LiveKitWebhookEvent.id.startswith(
+                            str(values[0])
+                        )
+                    )
+                )
+                db.execute(
+                    delete(Call).where(
+                        Call.id == values[0]
+                    )
+                )
+                db.execute(
+                    delete(Host).where(
+                        Host.id == host_id
+                    )
+                )
 
+                # Remove automatically generated referral codes
+                # before deleting the associated test users.
+                db.execute(
+                    delete(ReferralCode).where(
+                        ReferralCode.user_id.in_(
+                            (caller_id, host_user_id)
+                        )
+                    )
+                )
+
+                db.execute(
+                    delete(User).where(
+                        User.id.in_(
+                            (caller_id, host_user_id)
+                        )
+                    )
+                )
+        finally:
+            engine.dispose()
 
 def test_cleanup_backfill_serializes_with_existing_call_lock(call_factory):
     sessions, (call_id, _room) = call_factory
@@ -138,6 +175,22 @@ def test_failed_room_cleanup_is_retried_without_duplicate_notifications(call_fac
             OutboxEvent.aggregate_id == call_id, OutboxEvent.event_type == "call_ended"
         ))
         assert count == 2
+
+
+def test_close_call_room_does_not_delete_an_active_call_room(call_factory):
+    sessions, (call_id, _room) = call_factory
+    livekit = type("LiveKit", (), {"delete_room": AsyncMock()})()
+    asyncio.run(call_termination_service.close_call_room(call_id, livekit))
+    livekit.delete_room.assert_not_awaited()
+
+
+def test_close_call_room_deletes_only_a_terminal_call_room(call_factory):
+    sessions, (call_id, _room) = call_factory
+    with sessions.begin() as db:
+        db.get(Call, call_id).status = "failed"
+    livekit = type("LiveKit", (), {"delete_room": AsyncMock(return_value=True)})()
+    asyncio.run(call_termination_service.close_call_room(call_id, livekit))
+    livekit.delete_room.assert_awaited_once()
 
 
 def prepare_reconnect(call_factory):

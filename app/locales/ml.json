@@ -1,4 +1,5 @@
 {
+    "account.retrieved_success": "ഉപയോക്തൃ പ്രൊഫൈൽ വിജയകരമായി ലഭിച്ചു",
     "auth.login_success": "ലോഗിൻ വിജയിച്ചു",
     "auth.registration_success": "രജിസ്ട്രേഷൻ വിജയിച്ചു",
     "auth.logout_success": "വിജയകരമായി ലോഗ് ഔട്ട് ചെയ്തു",
@@ -152,5 +153,10 @@
     "referral.claim_invalid_code": "റഫറൽ കോഡ് അസാധുവാണ് അല്ലെങ്കിൽ സജീവമല്ല.",
     "referral.claim_self_referral": "നിങ്ങളുടെ സ്വന്തം റഫറൽ കോഡ് ഉപയോഗിക്കാൻ കഴിയില്ല.",
     "referral.claim_already_claimed": "ഒരു റഫറൽ ഇതിനകം ക്ലെയിം ചെയ്തിട്ടുണ്ട്.",
-    "referral.claim_not_eligible": "പുതുതായി രജിസ്റ്റർ ചെയ്ത ഉപയോക്താക്കൾക്ക് മാത്രമേ റഫറലുകൾ ക്ലെയിം ചെയ്യാൻ കഴിയൂ."
+    "referral.claim_not_eligible": "പുതുതായി രജിസ്റ്റർ ചെയ്ത ഉപയോക്താക്കൾക്ക് മാത്രമേ റഫറലുകൾ ക്ലെയിം ചെയ്യാൻ കഴിയൂ.",
+    "referral.claim_active_account_required": "സജീവമായ അക്കൗണ്ട് ആവശ്യമാണ്",
+    "referral.claim_window_expired": "പുതുതായി രജിസ്റ്റർ ചെയ്ത ഉപയോക്താക്കൾക്ക് മാത്രമേ നിശ്ചിത സമയപരിധിക്കുള്ളിൽ റഫറൽ ക്ലെയിം ചെയ്യാൻ കഴിയൂ",
+    "referral.claim_after_paid_call": "ആദ്യ പണമടച്ച കോൾ പൂർത്തിയാകുന്നതിന് മുമ്പ് റഫറൽ ക്ലെയിം ചെയ്യണം",
+    "referral.claim_existing_account": "നിലവിലുള്ള അക്കൗണ്ടുകൾക്ക് ലോഗിൻ സമയത്ത് റഫറൽ ക്ലെയിം ചെയ്യാൻ കഴിയില്ല",
+    "referral.storage_unavailable": "റഫറൽ ഡാറ്റ സേവനം താൽക്കാലികമായി ലഭ്യമല്ല"
 }

@@ -64,8 +64,13 @@ def get_current_user(
 
     user = db.get(User, user_id)
 
-    if user is None or not user.is_active:
+    if user is None:
         raise unauthorized
+    if not user.is_active:
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            message_key="auth.account_inactive",
+        )
 
     return user
 

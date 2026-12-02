@@ -4,7 +4,9 @@ from uuid import UUID
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.core.exceptions import LocalizedHTTPException
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
@@ -15,20 +17,17 @@ from app.core.security import (
     decode_refresh_token,
 )
 from app.models.user import User
+from app.models.wallet import Wallet
+from app.models.host import Host
+from app.schemas.account import AccountResponse, AccountHost
+from app.schemas.referral import ReferralCodeRequest
+from app.services.referral_service import claim_referral
 from app.schemas.refresh_token import RefreshTokenRequest, RefreshTokenResponse
 from app.services.google_auth import verify_google_token
 from app.services.google_user_service import (
     GoogleAccountConflictError,
     InactiveUserError,
     get_or_create_google_user,
-)
-from app.services.referral_service import (
-    InvalidReferralCodeError,
-    SelfReferralError,
-    ReferralAlreadyClaimedError,
-    ReferralEligibilityError,
-    claim_referral,
-    get_or_create_referral_code,
 )
 from app.services.refresh_token_service import (
     register_refresh_token,
@@ -53,11 +52,7 @@ class GoogleLoginRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
-                {"id_token": "<google_id_token>"},
-                {
-                    "id_token": "<google_id_token>",
-                    "referral_code": "TB8K4M2XP",
-                }
+                {"id_token": "<google_id_token>"}
             ]
         }
     )
@@ -65,23 +60,12 @@ class GoogleLoginRequest(BaseModel):
     id_token: str = Field(
         description="Google ID token obtained by the client from Google Sign-In."
     )
+    referral_code: str | None = Field(default=None, description="Optional referral code, attributed only when creating a new account. Existing accounts cannot claim at login.")
 
-
-    referral_code: str | None = Field(
-        default=None,
-        min_length=9,
-        max_length=9,
-        pattern=r"^TB[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{7}$",
-        description="Optional referral code for new user registration.",
-    )
-
-    @field_validator("referral_code", mode="before")
+    @field_validator("referral_code")
     @classmethod
-    def normalize_referral_code(cls, value):
-        if isinstance(value, str):
-            return value.strip().upper()
-
-        return value
+    def validate_referral_code(cls, value):
+        return ReferralCodeRequest(referral_code=value).referral_code if value is not None else None
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -104,73 +88,42 @@ class UpdateLanguageRequest(BaseModel):
 # --------------------------------------------------
 
 @router.get(
-    "/me",
-    summary="Get Authenticated Account Summary",
+    "/me", response_model=AccountResponse,
+    summary="Get Authenticated User Dashboard Profile",
     description=(
-        "Returns a compact account summary for the user "
-        "identified by the Bearer access token. "
-        "The account must exist and be active."
+        "Returns the profile, optional wallet and optional host for the user identified "
+        "by the Bearer access token. Host ratings are calculated from submitted ratings. "
+        "No user ID is accepted; no authentication secrets are returned. "
+        "Wallet is null when missing; existing wallets are active because wallets "
+        "currently have no separate status field."
     ),
-    responses={
-        200: {
-            "description": "Account summary returned.",
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "type": "object",
-                        "properties": {
-                            "id": {
-                                "type": "string",
-                                "format": "uuid",
-                            },
-                            "email": {
-                                "type": "string",
-                                "format": "email",
-                            },
-                            "name": {
-                                "type": ["string", "null"],
-                            },
-                            "profile_picture": {
-                                "type": ["string", "null"],
-                            },
-                            "preferred_language": {
-                                "type": "string",
-                                "enum": [
-                                    "en",
-                                    "ml",
-                                    "kn",
-                                    "hi",
-                                    "ta",
-                                    "te",
-                                ],
-                            },
-                        },
-                    },
-                    "example": {
-                        "id": "33333333-3333-4333-8333-333333333333",
-                        "email": "user@example.com",
-                        "name": "Jordan",
-                        "profile_picture": None,
-                        "preferred_language": "en",
-                    },
-                },
-            },
-        },
-        401: {
-            "description": "Missing, invalid, or expired access token."
-        },
-    },
+    responses={200: {"description": "User profile retrieved successfully."},
+               401: {"description": "Missing, invalid, expired or non-access token, or unknown account."},
+               403: {"description": "Account is inactive."}},
 )
 def get_my_profile(
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ):
-    return {
-        "id": str(current_user.id),
-        "email": current_user.email,
-        "name": current_user.name,
-        "profile_picture": current_user.profile_picture,
-        "preferred_language": current_user.preferred_language,
-    }
+    wallet = db.scalar(select(Wallet).where(Wallet.user_id == current_user.id))
+    host = db.scalar(select(Host).where(Host.user_id == current_user.id))
+    return AccountResponse(
+        message=translate("account.retrieved_success", language),
+        data={
+            "id": current_user.id,
+            "google_id": current_user.google_id,
+            "email": current_user.email,
+            "name": current_user.name,
+            "profile_picture": current_user.profile_picture,
+            "is_active": current_user.is_active,
+            "created_at": current_user.created_at,
+            "preferred_language": current_user.preferred_language,
+            "wallet": {"id": wallet.id, "coin_balance": wallet.balance_coins,
+                       "is_active": True} if wallet is not None else None,
+            "host": AccountHost.model_validate(host) if host is not None else None,
+        },
+    )
 
 
 # --------------------------------------------------
@@ -577,20 +530,11 @@ def logout(
                 },
             },
         },
-        400: {
-            "description": "Invalid referral code or self-referral."
-        },
         403: {
-            "description": (
-                "The TalkBee account is inactive or "
-                "the user is not eligible to claim a referral."
-            )
+            "description": "The TalkBee account is inactive."
         },
         409: {
-            "description": (
-                "A conflicting account already uses the email "
-                "or a referral has already been claimed."
-            )
+            "description": "A conflicting account already uses the email."
         },
         422: {
             "description": "The request body is invalid."
@@ -616,19 +560,17 @@ def google_login(
             google_user,
         )
 
-        # BIGNEXT-52: Referral registration integration
         if request.referral_code is not None:
+            if not is_new_user:
+                raise LocalizedHTTPException(
+                    403,
+                    "referral.claim_existing_account",
+                )
+
             claim_referral(
                 db,
                 user.id,
                 request.referral_code,
-                is_new_user=is_new_user,
-            )
-
-        if is_new_user:
-            get_or_create_referral_code(
-                db,
-                user.id,
             )
 
         access_token = create_access_token(
@@ -642,6 +584,10 @@ def google_login(
 
         db.commit()
         db.refresh(user)
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except GoogleAccountConflictError:
         db.rollback()
@@ -665,49 +611,6 @@ def google_login(
             ),
         )
 
-    except InvalidReferralCodeError:
-        db.rollback()
-
-        raise HTTPException(
-            status_code=400,
-            detail=translate(
-                "referral.claim_invalid_code",
-                language,
-            ),
-        )
-
-    except SelfReferralError:
-        db.rollback()
-
-        raise HTTPException(
-            status_code=400,
-            detail=translate(
-                "referral.claim_self_referral",
-                language,
-            ),
-        )
-
-    except ReferralAlreadyClaimedError:
-        db.rollback()
-
-        raise HTTPException(
-            status_code=409,
-            detail=translate(
-                "referral.claim_already_claimed",
-                language,
-            ),
-        )
-
-    except ReferralEligibilityError:
-        db.rollback()
-
-        raise HTTPException(
-            status_code=403,
-            detail=translate(
-                "referral.claim_not_eligible",
-                language,
-            ),
-        )
     except Exception:
         db.rollback()
 
