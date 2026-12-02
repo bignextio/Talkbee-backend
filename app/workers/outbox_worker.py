@@ -7,6 +7,9 @@ from sqlalchemy import select
 from app.core.redis import RedisConnectionManager
 from app.core.database import SessionLocal
 from app.models.outbox_event import OutboxEvent
+from app.models.host import Host
+from app.models.user import User
+from app.core.localization import detect_language, translate
 from app.services.presence_service import PresenceService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import process_termination_request
@@ -37,6 +40,63 @@ def _mark(event_id, error=None):
             event.available_at = datetime.now(timezone.utc) + timedelta(seconds=min(300, 2 ** min(event.attempts, 8)))
         db.commit()
 
+
+def _get_recipient_language(payload: dict) -> str:
+    """Resolve the notification recipient's preferred language."""
+    target_type = payload.get("target_type")
+
+    if target_type == "caller" and payload.get("target_id"):
+        recipient_id = payload["target_id"]
+        recipient_type = "caller"
+    elif payload.get("host_id"):
+        recipient_id = payload["host_id"]
+        recipient_type = "host"
+    else:
+        return "en"
+
+    try:
+        recipient_uuid = UUID(str(recipient_id))
+    except (ValueError, TypeError):
+        return "en"
+
+    with SessionLocal() as db:
+        if recipient_type == "caller":
+            language = db.scalar(
+                select(User.preferred_language).where(
+                    User.id == recipient_uuid
+                )
+            )
+        else:
+            language = db.scalar(
+                select(User.preferred_language)
+                .join(Host, Host.user_id == User.id)
+                .where(Host.id == recipient_uuid)
+            )
+
+    return detect_language(language)
+
+
+def _localize_event_payload(kind: str, payload: dict) -> dict:
+    """Translate known user-facing messages without changing routing."""
+    if kind != "call.insufficient_balance":
+        return payload
+
+    if payload.get("message") != (
+        "Your coin balance is insufficient to continue this call."
+    ):
+        return payload
+
+    language = _get_recipient_language(payload)
+
+    return {
+        **payload,
+        "message": translate(
+            "notification.insufficient_balance",
+            language,
+        ),
+    }
+
+
 async def run():
     manager = RedisConnectionManager()
     redis = await manager.connect()
@@ -53,6 +113,10 @@ async def run():
                 host_id = payload.get("host_id")
                 target_id = payload.get("target_id")
                 target_type = payload.get("target_type")
+                if kind == "call.insufficient_balance":
+                    payload = await asyncio.to_thread(
+                        _localize_event_payload, kind, payload
+                    )
                 payload["event_id"] = str(event_id)
                 if kind == "call_cleanup":
                     call_id = UUID(payload["call_id"])

@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
     gcc \
     && rm -rf /var/lib/apt/lists/*
 
@@ -19,4 +20,12 @@ COPY . .
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["bash", "-c", "alembic upgrade head || exit $?; \
+python -m app.workers.call_billing_worker & billing_pid=$!; \
+python -m app.workers.outbox_worker & outbox_pid=$!; \
+python -m app.workers.call_timeout_worker & timeout_pid=$!; \
+uvicorn app.main:app --host 0.0.0.0 --port 8000 & api_pid=$!; \
+pids=($billing_pid $outbox_pid $timeout_pid $api_pid); \
+cleanup() { trap - EXIT; kill -TERM \"${pids[@]}\" 2>/dev/null || true; for pid in \"${pids[@]}\"; do wait \"$pid\" 2>/dev/null || true; done; }; \
+trap cleanup EXIT; trap 'exit 143' TERM; trap 'exit 130' INT; \
+wait -n \"${pids[@]}\"; status=$?; exit \"$status\""]

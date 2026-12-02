@@ -3,11 +3,12 @@ from datetime import datetime, timezone
 from math import ceil
 from uuid import UUID
 
-from fastapi import HTTPException
+from app.core.exceptions import LocalizedHTTPException
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.call import Call
+from app.models.call_history import CallHistory
 from app.models.host import Host
 from app.models.user import User
 from app.models.wallet_transaction import WalletTransaction
@@ -30,11 +31,55 @@ DISPLAY_STATUS = {
 }
 
 
+def get_directional_call_history(
+    db: Session, current_user: User, *, direction: str, page: int = 1, limit: int = 20,
+) -> dict:
+    """Return only sent calls for a user or received calls for their host profile."""
+    if direction == "sent":
+        scope = CallHistory.caller_id == current_user.id
+    elif direction == "received":
+        host_profile = db.scalar(select(Host).where(Host.user_id == current_user.id))
+        if host_profile is None:
+            raise LocalizedHTTPException(404, "host.not_found")
+        scope = CallHistory.host_id == host_profile.id
+    else:
+        raise ValueError("direction must be sent or received")
+
+    total = db.scalar(select(func.count(CallHistory.id)).where(scope)) or 0
+    host_user = aliased(User)
+    rows = db.execute(
+        select(CallHistory, Host, User, host_user)
+        .join(Host, Host.id == CallHistory.host_id)
+        .join(User, User.id == CallHistory.caller_id)
+        .join(host_user, host_user.id == Host.user_id)
+        .where(scope)
+        .order_by(CallHistory.created_at.desc(), CallHistory.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    ).all()
+    data = []
+    for record, host, caller, host_account in rows:
+        if direction == "sent":
+            participant = {"id": host.id, "name": host.display_name or host_account.name,
+                           "profile_picture": host.profile_picture or host_account.profile_picture}
+            item = {"call_id": record.call_id, "host": participant}
+        else:
+            participant = {"id": caller.id, "name": caller.name,
+                           "profile_picture": caller.profile_picture}
+            item = {"call_id": record.call_id, "caller": participant}
+        item.update({"call_type": record.call_type, "call_status": record.call_status,
+                     "started_at": record.started_at, "ended_at": record.ended_at,
+                     "duration_seconds": record.duration_seconds})
+        data.append(item)
+    return {"success": True, "data": data,
+            "pagination": {"page": page, "limit": limit, "total": total}}
+
+
 def _utc_filter(value: datetime | None, name: str) -> datetime | None:
     if value is None:
         return None
     if value.tzinfo is None or value.utcoffset() is None:
-        raise HTTPException(422, f"{name} must include a timezone")
+        raise LocalizedHTTPException(422, "call.history_timezone_required", message_params={"name": name})
     return value.astimezone(timezone.utc)
 
 
@@ -103,18 +148,18 @@ def get_call_history(
 ) -> dict:
     """Return a stable SQL-paginated union of the user's caller and host calls."""
     if page < 1:
-        raise HTTPException(422, "page must be at least 1")
+        raise LocalizedHTTPException(422, "call.history_invalid_page")
     if limit < 1 or limit > 100:
-        raise HTTPException(422, "limit must be between 1 and 100")
+        raise LocalizedHTTPException(422, "call.history_invalid_limit")
     if status is not None and status not in CALL_STATUSES | {"missed"}:
-        raise HTTPException(422, "Unsupported call status filter")
+        raise LocalizedHTTPException(422, "call.history_invalid_status")
     if call_type is not None and call_type not in {"audio", "video"}:
-        raise HTTPException(422, "call_type must be audio or video")
+        raise LocalizedHTTPException(422, "call.history_invalid_type")
 
     start = _utc_filter(start_date, "start_date")
     end = _utc_filter(end_date, "end_date")
     if start is not None and end is not None and start > end:
-        raise HTTPException(422, "start_date must not be later than end_date")
+        raise LocalizedHTTPException(422, "call.history_invalid_date_range")
 
     # Caller access remains available even if their host profile is inactive.
     active_host_ids = db.scalars(select(Host.id).where(
@@ -172,7 +217,7 @@ def get_call_details(db: Session, current_user: User, call_id: UUID) -> dict:
         .where(or_(Call.caller_id == current_user.id, Host.user_id == current_user.id))
     ).one_or_none()
     if row is None:
-        raise HTTPException(404, "Call not found")
+        raise LocalizedHTTPException(404, "call.not_found")
     call, host, host_user_row, caller = row
     item = _item(call, host, host_user_row, caller, current_user.id).model_dump()
 
@@ -200,3 +245,21 @@ def get_call_details(db: Session, current_user: User, call_id: UUID) -> dict:
 
     details = CallDetailsData(**item, financial_transactions=transactions)
     return {"success": True, "message": "Call details retrieved successfully", "data": details}
+
+
+def get_active_calls(db: Session, current_user: User) -> dict:
+    """Discover nonterminal calls owned by either participant."""
+    rows = db.execute(
+        _base_query()
+        .where(
+            or_(Call.caller_id == current_user.id, Host.user_id == current_user.id),
+            Call.status.in_(("initiated", "ringing", "accepted")),
+        )
+        .order_by(Call.created_at.desc(), Call.id.desc())
+    ).all()
+    return {
+        "success": True,
+        "message": "Active calls retrieved successfully",
+        "data": [_item(call, host, host_user, caller, current_user.id)
+                 for call, host, host_user, caller in rows],
+    }

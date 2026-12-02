@@ -1,4 +1,5 @@
 
+import os
 import uuid
 
 import pytest
@@ -6,22 +7,18 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.database import engine
 from app.models import Host, User
 
 
 @pytest.fixture
 def db():
-    # Never run these tests against the development database.
-    if engine.url.database != "talkbee_db":
-        raise RuntimeError("Unexpected development database configuration")
-
-    test_url = engine.url.set(database="talkbee_host_test")
-
-    if test_url.database != "talkbee_host_test":
-        raise RuntimeError("Unsafe test database target")
-
-    test_engine = create_engine(test_url)
+    url = os.getenv("CALLS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("CALLS_TEST_DATABASE_URL is not configured")
+    test_engine = create_engine(url)
+    if not (test_engine.url.database or "").endswith("_test"):
+        test_engine.dispose()
+        pytest.fail("CALLS_TEST_DATABASE_URL must name a disposable database ending in _test")
 
     try:
         with test_engine.connect() as connection:

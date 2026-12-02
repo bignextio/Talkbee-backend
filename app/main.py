@@ -2,12 +2,21 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from app.core.exceptions import LocalizedHTTPException
 
-from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi import Depends, FastAPI
+from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
+)
+from app.core.exception_handlers import (
+    localized_http_exception_handler,
+    localized_framework_http_exception_handler,
+    localized_request_validation_handler,
 )
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
@@ -22,6 +31,7 @@ from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
+from app.api.routes.referrals import router as referrals_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
@@ -76,10 +86,11 @@ app = FastAPI(
         "support tickets, audio/video call management, and LiveKit participant tokens. "
         "Protected routes use the documented Bearer access token unless stated otherwise. "
         "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
-        "Coin wallet balance/history and host earnings summary endpoints are available; wallet purchases and payouts are not implemented."
+        "Coin wallet balance/history, coin package browsing, pending purchase initiation, and host earnings summary endpoints are available. Payment processing and payouts are not implemented."
     ),
     version="1.0.0",
     openapi_tags=[
+        {"name": "Referrals", "description": "Referral codes, attribution, statistics, history, and wallet bonus rewards."},
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
         {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
@@ -150,6 +161,25 @@ def _documented_openapi():
 app.openapi = _documented_openapi
 
 
+# Register localized HTTP exception handler
+app.add_exception_handler(
+    LocalizedHTTPException,
+    localized_http_exception_handler,
+)
+
+# Register localized request validation handler
+app.add_exception_handler(
+    RequestValidationError,
+    localized_request_validation_handler,
+)
+
+# Register localized framework HTTP exception handler
+app.add_exception_handler(
+    StarletteHTTPException,
+    localized_framework_http_exception_handler,
+)
+
+
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
@@ -177,6 +207,7 @@ app.include_router(hosts_router)
 app.include_router(calls_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_router)
+app.include_router(referrals_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 
@@ -429,8 +460,8 @@ async def swagger_oauth2_redirect():
 
 # Root Endpoint
 @app.get("/", summary="API Welcome", description="Return a basic welcome message to confirm that the TalkBee API root is reachable.", tags=["General"], responses={200: {"description": "API welcome message.", "content":{"application/json":{"schema":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]},"example":{"message":"Welcome to TalkBee API"}}}}})
-def home():
-    return {"message": "Welcome to TalkBee API"}
+def home(language: str = Depends(get_request_language)):
+    return {"message": translate("common.welcome", language)}
 
 
 # Health and Readiness Check

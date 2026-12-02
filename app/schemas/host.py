@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.host_presence import HostPresenceData
+from app.schemas.host_rating import HostRatingMetrics
 
 
 class HostCreate(BaseModel):
@@ -40,7 +41,7 @@ class HostAvailabilityUpdate(BaseModel):
     is_active: bool = Field(description="Whether the host profile is active in host listings. This does not set Redis accepting-calls preference.")
 
 
-class HostResponse(BaseModel):
+class HostResponse(HostRatingMetrics):
     """Full Host profile response for its owner."""
 
     model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{"id": "11111111-1111-4111-8111-111111111111", "user_id": "33333333-3333-4333-8333-333333333333", "display_name": "Alex", "profile_picture": None, "audio_enabled": True, "video_enabled": True, "audio_coins_per_minute": 10, "video_coins_per_minute": 20, "is_active": True, "created_at": "2026-11-18T10:30:00Z", "updated_at": "2026-11-18T10:30:00Z"}]})
@@ -58,7 +59,7 @@ class HostResponse(BaseModel):
     updated_at: datetime
 
 
-class HostPublicResponse(BaseModel):
+class HostPublicResponse(HostRatingMetrics):
     """Public Host information without the account's user ID."""
 
     model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{"id": "11111111-1111-4111-8111-111111111111", "display_name": "Alex", "profile_picture": None, "audio_enabled": True, "video_enabled": True, "audio_coins_per_minute": 10, "video_coins_per_minute": 20, "is_active": True}]})

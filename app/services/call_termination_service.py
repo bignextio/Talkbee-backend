@@ -1,5 +1,6 @@
 """Durable call termination finalization and retryable external cleanup."""
 import asyncio
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -10,6 +11,8 @@ from app.models.call import Call
 from app.models.outbox_event import OutboxEvent
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
+
+logger = logging.getLogger(__name__)
 
 
 def enqueue_call_cleanup(db, call: Call) -> None:
@@ -48,7 +51,7 @@ def _persist_terminal_state(call_id: uuid.UUID):
                 )
                 call.updated_at = now
 
-            if call.status == "ended":
+            if call.status in {"ended", "failed"}:
                 existing = db.scalars(select(OutboxEvent).where(
                     OutboxEvent.event_type == "call_ended",
                     OutboxEvent.aggregate_id == call.id,
@@ -113,6 +116,15 @@ async def process_termination_request(
         with SessionLocal() as db:
             await presence.release_host_busy(db, host_id, call_id)
 
+    logger.info(
+        "Deleting LiveKit room",
+        extra={
+            "call_id": str(call_id), "livekit_room_name": room_name,
+            "call_status": status, "deletion_reason": "terminal_call_cleanup",
+            "initiating_function": "process_termination_request",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
     await livekit.delete_room(room_name)
     finalized = await asyncio.to_thread(_mark_cleanup_complete, call_id)
     return finalized is not None
@@ -129,7 +141,16 @@ async def close_call_room(
         if call is None:
             return
         room_name, host_id, status = call.room_name, call.host_id, call.status
-    if status not in {"failed", "rejected", "cancelled"}:
+    if status in {"ended", "failed", "rejected", "cancelled"}:
+        logger.info(
+            "Deleting LiveKit room",
+            extra={
+                "call_id": str(call_id), "livekit_room_name": room_name,
+                "call_status": status, "deletion_reason": "terminal_room_close",
+                "initiating_function": "close_call_room",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
         await livekit.delete_room(room_name)
     if presence is not None and status in {"ended", "failed"}:
         with SessionLocal() as db:

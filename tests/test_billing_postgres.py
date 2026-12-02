@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,9 @@ from app.models import Call, Host, User, Wallet
 from app.models.host_earning import HostEarning
 from app.models.wallet_transaction import WalletTransaction
 from app.services import billing_service
+from app.services.call_service import _end_call, _participant_for_call
+from app.schemas.call import CallEndReason
+from app.services.wallet_service import record_locked_wallet_change
 
 
 @pytest.fixture(scope="module")
@@ -50,8 +54,11 @@ def make_connected_call(db, *, rate=10, balance=100):
     host = Host(user_id=host_user.id)
     db.add(host)
     db.flush()
-    wallet = Wallet(user_id=caller.id, balance_coins=balance)
+    wallet = Wallet(user_id=caller.id, balance_coins=0)
     db.add(wallet)
+    db.flush()
+    if balance:
+        record_locked_wallet_change(db, wallet, balance, "credit", f"test-credit:{uuid4()}")
     connected_at = datetime.now(timezone.utc) - timedelta(seconds=30)
     call = Call(
         caller_id=caller.id,
@@ -107,3 +114,47 @@ def test_postgres_insufficient_balance_requests_termination_without_debit(db):
     assert call.termination_reason == "insufficient_balance"
     assert call.termination_requested_at is not None
     assert db.scalar(select(WalletTransaction.id).where(WalletTransaction.call_id == call.id)) is None
+
+
+def test_billing_continues_during_grace_and_stops_at_expiry(db):
+    _caller, _host, wallet, call, connected_at = make_connected_call(db, rate=10)
+    call.caller_reconnect_deadline = connected_at + timedelta(seconds=75)
+    db.commit()
+    assert billing_service.process_next_billing_interval(db, call.id, connected_at) == "billed"
+    assert billing_service.process_next_billing_interval(db, call.id, connected_at + timedelta(seconds=65)) == "billed"
+    assert billing_service.process_next_billing_interval(db, call.id, connected_at + timedelta(seconds=150)) == "termination_pending"
+    db.refresh(call)
+    assert call.ended_at == connected_at + timedelta(seconds=75)
+    assert call.coins_charged == 20
+    call.status = "ended"
+    call.termination_completed_at = connected_at + timedelta(seconds=150)
+    db.commit()
+    assert billing_service.process_next_billing_interval(db, call.id, connected_at + timedelta(seconds=150)) == "not_due"
+    assert billing_service.process_next_billing_interval(db, call.id, connected_at + timedelta(seconds=150)) == "not_due"
+    db.refresh(wallet)
+    assert wallet.balance_coins == 80
+    assert len(db.scalars(select(WalletTransaction).where(WalletTransaction.call_id == call.id)).all()) == 2
+
+
+def test_end_after_expired_grace_preserves_deadline_and_reason(db):
+    caller, _host, _wallet, call, connected_at = make_connected_call(db)
+    deadline = connected_at + timedelta(seconds=20)
+    call.caller_reconnect_deadline = deadline
+    db.commit()
+    result = _end_call(db, call.id, caller, CallEndReason.USER_ENDED)
+    assert result[1] == "ended"
+    assert result[3] == deadline
+    db.refresh(call)
+    assert call.termination_reason == "caller_disconnected"
+
+
+def test_token_request_finalizes_expired_grace_and_rejects(db):
+    caller, _host, _wallet, call, connected_at = make_connected_call(db)
+    call.host_reconnect_deadline = connected_at + timedelta(seconds=20)
+    db.commit()
+    with pytest.raises(HTTPException) as exc:
+        _participant_for_call(db, call.id, caller)
+    assert exc.value.status_code == 409
+    db.refresh(call)
+    assert call.status == "ended"
+    assert call.termination_reason == "host_disconnected"

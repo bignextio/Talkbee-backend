@@ -3,7 +3,8 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -15,6 +16,11 @@ from app.core.security import (
     decode_refresh_token,
 )
 from app.models.user import User
+from app.models.wallet import Wallet
+from app.models.host import Host
+from app.schemas.account import AccountResponse, AccountHost
+from app.schemas.referral import ReferralCodeRequest
+from app.services.referral_service import claim_referral
 from app.schemas.refresh_token import RefreshTokenRequest, RefreshTokenResponse
 from app.services.google_auth import verify_google_token
 from app.services.google_user_service import (
@@ -53,6 +59,12 @@ class GoogleLoginRequest(BaseModel):
     id_token: str = Field(
         description="Google ID token obtained by the client from Google Sign-In."
     )
+    referral_code: str | None = Field(default=None, description="Optional referral code, attributed only when creating a new account. Existing accounts cannot claim at login.")
+
+    @field_validator("referral_code")
+    @classmethod
+    def validate_referral_code(cls, value):
+        return ReferralCodeRequest(referral_code=value).referral_code if value is not None else None
 
 
 class UpdateLanguageRequest(BaseModel):
@@ -75,73 +87,42 @@ class UpdateLanguageRequest(BaseModel):
 # --------------------------------------------------
 
 @router.get(
-    "/me",
-    summary="Get Authenticated Account Summary",
+    "/me", response_model=AccountResponse,
+    summary="Get Authenticated User Dashboard Profile",
     description=(
-        "Returns a compact account summary for the user "
-        "identified by the Bearer access token. "
-        "The account must exist and be active."
+        "Returns the profile, optional wallet and optional host for the user identified "
+        "by the Bearer access token. Host ratings are calculated from submitted ratings. "
+        "No user ID is accepted; no authentication secrets are returned. "
+        "Wallet is null when missing; existing wallets are active because wallets "
+        "currently have no separate status field."
     ),
-    responses={
-        200: {
-            "description": "Account summary returned.",
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "type": "object",
-                        "properties": {
-                            "id": {
-                                "type": "string",
-                                "format": "uuid",
-                            },
-                            "email": {
-                                "type": "string",
-                                "format": "email",
-                            },
-                            "name": {
-                                "type": ["string", "null"],
-                            },
-                            "profile_picture": {
-                                "type": ["string", "null"],
-                            },
-                            "preferred_language": {
-                                "type": "string",
-                                "enum": [
-                                    "en",
-                                    "ml",
-                                    "kn",
-                                    "hi",
-                                    "ta",
-                                    "te",
-                                ],
-                            },
-                        },
-                    },
-                    "example": {
-                        "id": "33333333-3333-4333-8333-333333333333",
-                        "email": "user@example.com",
-                        "name": "Jordan",
-                        "profile_picture": None,
-                        "preferred_language": "en",
-                    },
-                },
-            },
-        },
-        401: {
-            "description": "Missing, invalid, or expired access token."
-        },
-    },
+    responses={200: {"description": "User profile retrieved successfully."},
+               401: {"description": "Missing, invalid, expired or non-access token, or unknown account."},
+               403: {"description": "Account is inactive."}},
 )
 def get_my_profile(
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ):
-    return {
-        "id": str(current_user.id),
-        "email": current_user.email,
-        "name": current_user.name,
-        "profile_picture": current_user.profile_picture,
-        "preferred_language": current_user.preferred_language,
-    }
+    wallet = db.scalar(select(Wallet).where(Wallet.user_id == current_user.id))
+    host = db.scalar(select(Host).where(Host.user_id == current_user.id))
+    return AccountResponse(
+        message=translate("account.retrieved_success", language),
+        data={
+            "id": current_user.id,
+            "google_id": current_user.google_id,
+            "email": current_user.email,
+            "name": current_user.name,
+            "profile_picture": current_user.profile_picture,
+            "is_active": current_user.is_active,
+            "created_at": current_user.created_at,
+            "preferred_language": current_user.preferred_language,
+            "wallet": {"id": wallet.id, "coin_balance": wallet.balance_coins,
+                       "is_active": True} if wallet is not None else None,
+            "host": AccountHost.model_validate(host) if host is not None else None,
+        },
+    )
 
 
 # --------------------------------------------------
@@ -578,6 +559,11 @@ def google_login(
             google_user,
         )
 
+        if request.referral_code is not None:
+            if not is_new_user:
+                raise HTTPException(403, "Existing accounts cannot claim a referral during login")
+            claim_referral(db, user.id, request.referral_code)
+
         access_token = create_access_token(
             user.id
         )
@@ -589,6 +575,10 @@ def google_login(
 
         db.commit()
         db.refresh(user)
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except GoogleAccountConflictError:
         db.rollback()

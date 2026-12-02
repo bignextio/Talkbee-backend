@@ -113,9 +113,9 @@ class LiveKitService:
             participant_name = identity
         participant_name = participant_name.strip()[:128]
 
-        sources = ["MICROPHONE"]
+        sources = ["microphone"]
         if call_type == "video":
-            sources.append("CAMERA")
+            sources.append("camera")
         return self._sign_participant_token(
             identity,
             participant_name,

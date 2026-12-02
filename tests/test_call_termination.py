@@ -135,6 +135,7 @@ def test_postgres_rejects_nonparticipant_and_nonaccepted_call(db):
 
 def test_postgres_participant_cannot_claim_internal_or_admin_reason(db):
     caller, _host_user, _host, call = make_call(db)
+    db.commit()
     for reason in (CallEndReason.CALLER_DISCONNECTED, CallEndReason.ADMIN_TERMINATED):
         with pytest.raises(HTTPException) as error:
             _end_call(db, call.id, caller, reason)
