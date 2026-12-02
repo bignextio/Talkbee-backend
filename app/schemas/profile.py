@@ -1,8 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
-
+from pydantic import BaseModel, ConfigDict, Field
 
 class ProfileData(BaseModel):
     """Public profile fields returned for the authenticated user."""
@@ -23,3 +22,22 @@ class ProfileResponse(BaseModel):
     success: bool = True
     message: str = "Profile retrieved successfully"
     data: ProfileData
+
+class UserProfileUpdate(BaseModel):
+    full_name: str = Field(min_length=1, max_length=255)
+    username: str = Field(min_length=1, max_length=100)
+    profile_photo: str | None = Field(default=None, max_length=1000)
+    date_of_birth: date | None = None
+    gender: str | None = Field(default=None, max_length=50)
+    bio: str | None = None
+
+
+class UserProfileData(UserProfileUpdate):
+    user_id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserProfileResponse(BaseModel):
+    success: bool = True
+    data: UserProfileData

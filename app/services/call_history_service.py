@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.call import Call
+from app.models.call_history import CallHistory
 from app.models.host import Host
 from app.models.user import User
 from app.models.wallet_transaction import WalletTransaction
@@ -28,6 +29,50 @@ DISPLAY_STATUS = {
     "ringing": "ringing",
     "accepted": "ongoing",
 }
+
+
+def get_directional_call_history(
+    db: Session, current_user: User, *, direction: str, page: int = 1, limit: int = 20,
+) -> dict:
+    """Return only sent calls for a user or received calls for their host profile."""
+    if direction == "sent":
+        scope = CallHistory.caller_id == current_user.id
+    elif direction == "received":
+        host_profile = db.scalar(select(Host).where(Host.user_id == current_user.id))
+        if host_profile is None:
+            raise LocalizedHTTPException(404, "host.not_found")
+        scope = CallHistory.host_id == host_profile.id
+    else:
+        raise ValueError("direction must be sent or received")
+
+    total = db.scalar(select(func.count(CallHistory.id)).where(scope)) or 0
+    host_user = aliased(User)
+    rows = db.execute(
+        select(CallHistory, Host, User, host_user)
+        .join(Host, Host.id == CallHistory.host_id)
+        .join(User, User.id == CallHistory.caller_id)
+        .join(host_user, host_user.id == Host.user_id)
+        .where(scope)
+        .order_by(CallHistory.created_at.desc(), CallHistory.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    ).all()
+    data = []
+    for record, host, caller, host_account in rows:
+        if direction == "sent":
+            participant = {"id": host.id, "name": host.display_name or host_account.name,
+                           "profile_picture": host.profile_picture or host_account.profile_picture}
+            item = {"call_id": record.call_id, "host": participant}
+        else:
+            participant = {"id": caller.id, "name": caller.name,
+                           "profile_picture": caller.profile_picture}
+            item = {"call_id": record.call_id, "caller": participant}
+        item.update({"call_type": record.call_type, "call_status": record.call_status,
+                     "started_at": record.started_at, "ended_at": record.ended_at,
+                     "duration_seconds": record.duration_seconds})
+        data.append(item)
+    return {"success": True, "data": data,
+            "pagination": {"page": page, "limit": limit, "total": total}}
 
 
 def _utc_filter(value: datetime | None, name: str) -> datetime | None:

@@ -11,7 +11,7 @@ from app.core.localization import get_request_language, translate
 from app.core.dependencies import get_current_user, get_livekit_service, get_presence_service
 from app.models.user import User
 from app.schemas.call import (CallAcceptedResponse, CallStateResponse, CallTokenResponse, CallType, EndCallRequest, EndCallResponse, RejectCallRequest, StartCallRequest, StartCallResponse)
-from app.schemas.call_history import ActiveCallsResponse, CallDetailsResponse, CallHistoryResponse
+from app.schemas.call_history import ActiveCallsResponse, CallDetailsResponse, CallHistoryResponse, DirectionalHistoryResponse
 from app.schemas.host_rating import HostRatingCreate, HostRatingResponse
 from app.services.host_rating_service import submit_host_rating
 from app.services import call_service
@@ -136,6 +136,40 @@ async def get_call_history(
         **result,
         "message": translate("call.history_retrieved_success", language),
     }
+
+
+@router.get(
+    "/history/sent", response_model=DirectionalHistoryResponse, response_model_exclude_none=True,
+    summary="Get My Outgoing Call History",
+    description="Lists terminal calls initiated by the authenticated user, with host details. Results are paginated and ordered latest first.",
+    responses={401: {"description": "Authentication required."}, 422: {"description": "Invalid pagination."}},
+)
+async def get_sent_call_history(
+    page: int = Query(default=1, ge=1, description="One-based page number."),
+    limit: int = Query(default=20, ge=1, le=100, description="Items per page, from 1 through 100."),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    return await run_in_threadpool(
+        call_history_service.get_directional_call_history,
+        db, current_user, direction="sent", page=page, limit=limit,
+    )
+
+
+@router.get(
+    "/history/received", response_model=DirectionalHistoryResponse, response_model_exclude_none=True,
+    summary="Get Host Incoming Call History",
+    description="Lists terminal calls received by the authenticated user's host profile, with caller details. A host profile must exist; inactive profiles retain access to their past call history. Results are paginated and ordered latest first.",
+    responses={401: {"description": "Authentication required."}, 404: {"description": "Host profile not found."}, 422: {"description": "Invalid pagination."}},
+)
+async def get_received_call_history(
+    page: int = Query(default=1, ge=1, description="One-based page number."),
+    limit: int = Query(default=20, ge=1, le=100, description="Items per page, from 1 through 100."),
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    return await run_in_threadpool(
+        call_history_service.get_directional_call_history,
+        db, current_user, direction="received", page=page, limit=limit,
+    )
 
 @router.get(
     "/active",

@@ -2,6 +2,7 @@ from app.models.user import User
 from app.models.host import Host
 from app.models.host_rating import HostRating
 from app.models.call import Call
+from app.models.call_history import CallHistory
 from app.models.wallet import Wallet
 from app.models.outbox_event import OutboxEvent
 from app.models.wallet_transaction import WalletTransaction
@@ -21,6 +22,7 @@ __all__ = [
     "Host",
     "HostRating",
     "Call",
+    "CallHistory",
     "Wallet",
     "CoinPackage",
     "OutboxEvent",
