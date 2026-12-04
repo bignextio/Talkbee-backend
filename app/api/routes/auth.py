@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.core.exceptions import LocalizedHTTPException
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
@@ -561,8 +562,16 @@ def google_login(
 
         if request.referral_code is not None:
             if not is_new_user:
-                raise HTTPException(403, "Existing accounts cannot claim a referral during login")
-            claim_referral(db, user.id, request.referral_code)
+                raise LocalizedHTTPException(
+                    403,
+                    "referral.claim_existing_account",
+                )
+
+            claim_referral(
+                db,
+                user.id,
+                request.referral_code,
+            )
 
         access_token = create_access_token(
             user.id

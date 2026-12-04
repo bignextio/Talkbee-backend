@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlencode
 from uuid import UUID
 
-from fastapi import HTTPException
+from app.core.exceptions import LocalizedHTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -40,35 +40,89 @@ def active_code(db: Session, code: str) -> ReferralCode | None:
     ))
 
 
-def claim_referral(db: Session, user_id: UUID, code: str) -> Referral:
-    # Serialize claims for the same new account. Unique constraints are the
-    # final protection even for callers that do not use this service.
-    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+def claim_referral(
+    db: Session,
+    user_id: UUID,
+    code: str,
+) -> Referral:
+    # Serialize claims for the same new account.
+    user = db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+    )
+
     if user is None or not user.is_active:
-        raise HTTPException(403, "Active account required")
-    if db.scalar(select(Referral.id).where(Referral.referred_user_id == user_id)):
-        raise HTTPException(409, "A referral has already been claimed")
+        raise LocalizedHTTPException(
+            403,
+            "referral.claim_active_account_required",
+        )
+
+    if db.scalar(
+        select(Referral.id).where(
+            Referral.referred_user_id == user_id
+        )
+    ):
+        raise LocalizedHTTPException(
+            409,
+            "referral.claim_already_claimed",
+        )
+
     now = datetime.now(timezone.utc)
-    if user.referral_claim_expires_at is None or now >= user.referral_claim_expires_at:
-        raise HTTPException(403, "Only newly registered users within the claim window may claim a referral")
+
+    if (
+        user.referral_claim_expires_at is None
+        or now >= user.referral_claim_expires_at
+    ):
+        raise LocalizedHTTPException(
+            403,
+            "referral.claim_window_expired",
+        )
+
     owner = active_code(db, code)
+
     if owner is None:
-        raise HTTPException(404, "Referral code is invalid or inactive")
+        raise LocalizedHTTPException(
+            404,
+            "referral.claim_invalid_code",
+        )
+
     if owner.user_id == user_id:
-        raise HTTPException(422, "Self-referrals are not allowed")
-    # Do not allow retroactive attribution after the qualifying activity.
-    completed_paid_call = db.scalar(select(Call.id).where(
-        Call.caller_id == user_id, Call.status == "ended", Call.coins_charged > 0,
-    ).limit(1))
+        raise LocalizedHTTPException(
+            422,
+            "referral.claim_self_referral",
+        )
+
+    # Prevent retroactive referral attribution.
+    completed_paid_call = db.scalar(
+        select(Call.id)
+        .where(
+            Call.caller_id == user_id,
+            Call.status == "ended",
+            Call.coins_charged > 0,
+        )
+        .limit(1)
+    )
+
     if completed_paid_call is not None:
-        raise HTTPException(403, "Referral must be claimed before the first completed paid call")
-    referral = Referral(referrer_user_id=owner.user_id, referred_user_id=user_id,
-                        referral_code=code, status="registered", created_at=now)
+        raise LocalizedHTTPException(
+            403,
+            "referral.claim_after_paid_call",
+        )
+
+    referral = Referral(
+        referrer_user_id=owner.user_id,
+        referred_user_id=user_id,
+        referral_code=code,
+        status="registered",
+        created_at=now,
+    )
+
     db.add(referral)
     user.referral_claim_expires_at = None
     db.flush()
-    return referral
 
+    return referral
 
 def reward_qualified_call(db: Session, call_id: UUID) -> bool:
     """Credit both parties once, only after a trusted ended call is reconciled.

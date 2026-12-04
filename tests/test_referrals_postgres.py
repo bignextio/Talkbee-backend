@@ -130,33 +130,89 @@ def test_codes_generated_for_every_user_and_me_is_stable(api):
 @pytest.mark.parametrize("scenario", ["active", "missing", "inactive_code", "inactive_owner", "self"])
 def test_validate_code_without_side_effects(api, scenario):
     client, db, referrer, referred, _ = api
+
     code = code_for(db, referrer)
     value = code.referral_code
+
     if scenario == "missing":
         value = "ZZZZZZZZZZ"
+
     elif scenario == "inactive_code":
         code.is_active = False
+
     elif scenario == "inactive_owner":
         referrer.is_active = False
+
     elif scenario == "self":
         value = code_for(db, referred).referral_code
-    db.commit()
-    response = client.post("/referrals/validate", json={"referral_code": value.lower()}, headers=headers(referred))
-    assert response.status_code == 200
-    assert response.json()["data"]["valid"] is (scenario == "active")
-    assert db.scalar(select(func.count()).select_from(Referral)) == 0
 
+    db.commit()
+
+    count_before = db.scalar(
+        select(func.count()).select_from(Referral)
+    )
+
+    response = client.post(
+        "/referrals/validate",
+        json={"referral_code": value.lower()},
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 200
+
+    assert response.json()["data"]["valid"] is (
+        scenario == "active"
+    )
+
+    count_after = db.scalar(
+        select(func.count()).select_from(Referral)
+    )
+
+    assert count_after == count_before
 
 def test_claim_persists_one_attribution_without_reward(api):
     _, db, referrer, referred, _ = api
-    referral = claim(api)
-    assert (referral.referrer_user_id, referral.referred_user_id, referral.status) == (referrer.id, referred.id, "registered")
-    assert referral.referral_code == code_for(db, referrer).referral_code
-    assert referred.referral_claim_expires_at is None
-    assert db.scalar(select(func.count()).select_from(ReferralReward)) == 0
-    assert db.scalar(select(func.count()).select_from(WalletTransaction)) == 0
-    assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referred.id)) == 0
 
+    referral = claim(api)
+
+    assert (
+        referral.referrer_user_id,
+        referral.referred_user_id,
+        referral.status,
+    ) == (
+        referrer.id,
+        referred.id,
+        "registered",
+    )
+
+    assert referral.referral_code == code_for(
+        db, referrer
+    ).referral_code
+
+    assert referred.referral_claim_expires_at is None
+
+    assert db.scalar(
+        select(func.count())
+        .select_from(ReferralReward)
+        .where(
+            ReferralReward.referral_id == referral.id
+        )
+    ) == 0
+
+    assert db.scalar(
+        select(func.count())
+        .select_from(WalletTransaction)
+        .where(
+            WalletTransaction.user_id.in_(
+                [referrer.id, referred.id]
+            )
+        )
+    ) == 0
+
+    assert db.scalar(
+        select(Wallet.balance_coins)
+        .where(Wallet.user_id == referred.id)
+    ) == 0
 
 @pytest.mark.parametrize(("scenario", "status"), [("self", 422), ("missing", 404), ("inactive_code", 404),
                                                    ("inactive_owner", 404), ("existing", 403), ("expired", 403), ("duplicate", 409)])
@@ -253,7 +309,11 @@ def test_nonqualifying_activity_never_credits_rewards(api, scenario):
         referral.created_at = call.ended_at
     db.flush()
     assert not referral_service.reward_qualified_call(db, call.id)
-    assert db.scalar(select(func.count()).select_from(ReferralReward)) == 0
+    assert db.scalar(
+        select(func.count())
+        .select_from(ReferralReward)
+        .where(ReferralReward.referral_id == referral.id)
+    ) == 0
 
 
 def test_failure_on_second_credit_rolls_back_both_rewards(api, monkeypatch):
@@ -271,7 +331,7 @@ def test_failure_on_second_credit_rolls_back_both_rewards(api, monkeypatch):
         referral_service.reward_qualified_call(db, call.id)
     db.expire_all()
     assert db.get(Referral, referral.id).status == "registered"
-    assert db.scalar(select(func.count()).select_from(ReferralReward)) == 0
+    assert db.scalar(select(func.count()).select_from(ReferralReward).where(ReferralReward.referral_id == referral.id)) == 0
     assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referrer.id)) in (None, 0)
     assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referred.id)) == 90
 
@@ -328,14 +388,21 @@ def test_billing_reconciliation_automatically_awards_referral(api):
     call_id = call.id
     assert process_next_billing_interval(db, call_id) == "billed"
     assert process_next_billing_interval(db, call_id) == "billed"
-    assert db.scalar(select(func.count()).select_from(ReferralReward)) == 0
+    assert db.scalar(
+        select(func.count())
+        .select_from(ReferralReward)
+        .where(ReferralReward.referral_id == referral.id)) == 0
     assert process_next_billing_interval(db, call_id) == "not_due"
     db.expire_all()
     assert db.get(Referral, referral.id).status == "rewarded"
     assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referrer.id)) == settings.REFERRAL_REFERRER_COINS
     assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referred.id)) == 80 + settings.REFERRAL_REFERRED_COINS
     assert process_next_billing_interval(db, call_id) == "not_due"
-    assert db.scalar(select(func.count()).select_from(ReferralReward)) == 2
+    assert db.scalar(
+        select(func.count())
+        .select_from(ReferralReward)
+        .where(ReferralReward.referral_id == referral.id)
+    ) == 2
 
 
 def test_history_pagination_and_request_ownership(api):
@@ -378,6 +445,175 @@ def test_database_prevents_duplicate_reward_roles(api):
         db.add(ReferralReward(referral_id=referral.id, user_id=reward.user_id, coins=reward.coins,
                               reward_type=reward.reward_type, status="pending"))
         db.flush()
+
+
+# Additional database constraint coverage consolidated from BIGNEXT-52.
+
+def unused_referral_code(db):
+    while True:
+        code = uuid4().hex[:10].upper()
+        if db.scalar(select(ReferralCode.id).where(ReferralCode.referral_code == code)) is None:
+            return code
+
+
+def assert_referral_constraint(db, constraint_name, record):
+    with pytest.raises(IntegrityError) as exc:
+        with db.begin_nested():
+            db.add(record)
+            db.flush()
+    assert exc.value.orig.diag.constraint_name == constraint_name
+
+
+def test_database_rejects_duplicate_referral_code(api):
+    _, db, referrer, _, stranger = api
+    stranger_code = code_for(db, stranger)
+    with pytest.raises(IntegrityError) as exc:
+        with db.begin_nested():
+            stranger_code.referral_code = code_for(db, referrer).referral_code
+            db.flush()
+    assert exc.value.orig.diag.constraint_name == "uq_referral_codes_code"
+
+
+def test_database_rejects_multiple_codes_per_user(api):
+    _, db, referrer, _, _ = api
+    assert_referral_constraint(db, "uq_referral_codes_user", ReferralCode(
+        user_id=referrer.id, referral_code=unused_referral_code(db),
+    ))
+
+
+@pytest.mark.parametrize("invalid_code", ["ABC123", "ab12345678", "AB123@5678", "AB123 5678"])
+def test_database_rejects_invalid_code_format(api, invalid_code):
+    _, db, referrer, _, _ = api
+    code = code_for(db, referrer)
+    with pytest.raises(IntegrityError) as exc:
+        with db.begin_nested():
+            code.referral_code = invalid_code
+            db.flush()
+    assert exc.value.orig.diag.constraint_name == "ck_referral_codes_format"
+
+
+def test_database_rejects_nonexistent_code_owner(api):
+    _, db, _, _, _ = api
+    with pytest.raises(IntegrityError) as exc:
+        with db.begin_nested():
+            db.add(ReferralCode(user_id=uuid4(), referral_code=unused_referral_code(db)))
+            db.flush()
+    assert exc.value.orig.sqlstate == "23503"
+
+
+def test_database_rejects_invalid_referral_status(api):
+    _, db, referrer, referred, _ = api
+    assert_referral_constraint(db, "ck_referrals_status", Referral(
+        referrer_user_id=referrer.id, referred_user_id=referred.id,
+        referral_code=code_for(db, referrer).referral_code, status="invalid",
+    ))
+
+
+def test_database_rejects_nonexistent_referral_code(api):
+    _, db, referrer, referred, _ = api
+    with pytest.raises(IntegrityError) as exc:
+        with db.begin_nested():
+            db.add(Referral(referrer_user_id=referrer.id, referred_user_id=referred.id,
+                            referral_code=unused_referral_code(db), status="registered"))
+            db.flush()
+    assert exc.value.orig.sqlstate == "23514"
+
+
+@pytest.mark.parametrize("coins", [0, -10])
+def test_database_rejects_invalid_reward_coins(api, coins):
+    _, db, referrer, _, _ = api
+    referral = claim(api)
+    assert_referral_constraint(db, "ck_referral_rewards_coins_positive", ReferralReward(
+        referral_id=referral.id, user_id=referrer.id, coins=coins,
+        reward_type="referrer", status="pending",
+    ))
+
+
+def test_database_rejects_invalid_reward_type(api):
+    _, db, referrer, _, _ = api
+    referral = claim(api)
+    assert_referral_constraint(db, "ck_referral_rewards_type", ReferralReward(
+        referral_id=referral.id, user_id=referrer.id, coins=100,
+        reward_type="invalid", status="pending",
+    ))
+
+
+def test_database_rejects_invalid_reward_status(api):
+    _, db, referrer, _, _ = api
+    referral = claim(api)
+    assert_referral_constraint(db, "ck_referral_rewards_status", ReferralReward(
+        referral_id=referral.id, user_id=referrer.id, coins=100,
+        reward_type="referrer", status="invalid",
+    ))
+
+
+def test_database_requires_transaction_for_credited_reward(api):
+    _, db, referrer, _, _ = api
+    referral = claim(api)
+    assert_referral_constraint(db, "ck_referral_rewards_credited_transaction", ReferralReward(
+        referral_id=referral.id, user_id=referrer.id, coins=100,
+        reward_type="referrer", status="credited", wallet_transaction_id=None,
+    ))
+
+
+def test_pending_rewards_excluded_from_statistics(api):
+    client, db, referrer, referred, _ = api
+    referral = claim(api)
+    db.add_all([
+        ReferralReward(referral_id=referral.id, user_id=referrer.id, coins=100,
+                       reward_type="referrer", status="pending"),
+        ReferralReward(referral_id=referral.id, user_id=referred.id, coins=50,
+                       reward_type="referred", status="pending"),
+    ])
+    db.commit()
+    response = client.get("/referrals/me/stats", headers=headers(referrer))
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "total_referrals": 1, "successful_referrals": 0, "coins_earned": 0,
+    }
+    response = client.get("/referrals/me/stats", headers=headers(referred))
+    assert response.status_code == 200
+    assert response.json()["data"]["coins_earned"] == 0
+
+
+def test_referral_statistics_are_isolated_by_user(api):
+    client, db, referrer, referred, stranger = api
+    referral = claim(api)
+    call = make_paid_call(db, referred, referral)
+    assert referral_service.reward_qualified_call(db, call.id)
+    db.commit()
+    expected = [
+        (referrer, {"total_referrals": 1, "successful_referrals": 1,
+                    "coins_earned": settings.REFERRAL_REFERRER_COINS}),
+        (referred, {"total_referrals": 0, "successful_referrals": 0,
+                    "coins_earned": settings.REFERRAL_REFERRED_COINS}),
+        (stranger, {"total_referrals": 0, "successful_referrals": 0, "coins_earned": 0}),
+    ]
+    for user, expected_stats in expected:
+        response = client.get("/referrals/me/stats", headers=headers(user))
+        assert response.status_code == 200
+        assert response.json()["data"] == expected_stats
+
+
+def test_google_signup_without_referral_creates_account(api, monkeypatch):
+    client, db, _, _, _ = api
+    from app.api.routes import auth
+    google = {"google_id": uuid4().hex, "email": f"signup-{uuid4().hex}@example.test"}
+    monkeypatch.setattr(auth, "verify_google_token", lambda _: google)
+    response = client.post("/api/v1/auth/google", json={"id_token": "verified-by-test"})
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["success"] is True
+    assert body["is_new_user"] is True
+    assert body["tokens"]["access_token"]
+    assert body["tokens"]["refresh_token"]
+    user = db.scalar(select(User).where(User.google_id == google["google_id"]))
+    assert user is not None
+    assert user.is_active is True
+    assert user.referral_claim_expires_at is not None
+    assert code_for(db, user) is not None
+    assert db.scalar(select(Referral.id).where(Referral.referred_user_id == user.id)) is None
+    assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == user.id)) == 0
 
 
 def test_concurrent_claims_and_rewards_are_serialized(pg_engine):

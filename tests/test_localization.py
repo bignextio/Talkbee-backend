@@ -213,9 +213,15 @@ def test_update_language_without_authentication(language_api):
 
 
 def test_get_preferred_language(language_api):
+    from datetime import datetime, timezone
+
     client, db, user, headers = language_api
 
     user.preferred_language = "ml"
+    user.created_at = datetime.now(timezone.utc)
+
+    # The account has no wallet or host profile.
+    db.scalar.return_value = None
 
     response = client.get(
         "/api/v1/auth/me",
@@ -223,4 +229,9 @@ def test_get_preferred_language(language_api):
     )
 
     assert response.status_code == 200
-    assert response.json()["preferred_language"] == "ml"
+
+    data = response.json()["data"]
+
+    assert data["preferred_language"] == "ml"
+    assert data["wallet"] is None
+    assert data["host"] is None
