@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import engine
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.admin import router as admin_router
 from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
@@ -92,6 +93,7 @@ app = FastAPI(
     openapi_tags=[
         {"name": "Referrals", "description": "Referral codes, attribution, statistics, history, and wallet bonus rewards."},
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
+        {"name": "Admin", "description": "Admin authentication, account management, permission protected operations, and audit logs."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
         {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
         {"name": "Hosts", "description": "Create and manage host profiles, discover active hosts, and view public host details."},
@@ -200,6 +202,7 @@ app.add_middleware(
 
 # Register API Routers
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(host_presence_router)
 app.include_router(profile_router)
 app.include_router(support_tickets_router)

@@ -13,6 +13,7 @@ JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
 JWT_ALGORITHM = "HS256"
 JWT_ISSUER = os.environ["JWT_ISSUER"]
 JWT_AUDIENCE = os.environ["JWT_AUDIENCE"]
+ADMIN_JWT_AUDIENCE = f"{JWT_AUDIENCE}:admin"
 
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.environ["JWT_ACCESS_TOKEN_EXPIRE_MINUTES"]
@@ -81,6 +82,24 @@ def decode_access_token(token: str) -> UUID:
         ) from exc
 
     return user_id
+
+def decode_admin_access_token(token: str) -> UUID:
+    payload = jwt.decode(
+        token,
+        JWT_SECRET_KEY,
+        algorithms=[JWT_ALGORITHM],
+        issuer=JWT_ISSUER,
+        audience=ADMIN_JWT_AUDIENCE,
+        options={"require": ["sub", "iat", "exp", "iss", "aud", "token_type", "scope"]},
+    )
+
+    if payload["token_type"] != "access" or payload["scope"] != "admin":
+        raise jwt.InvalidTokenError("Expected an admin access token")
+
+    try:
+        return UUID(payload["sub"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise jwt.InvalidTokenError("Invalid admin identifier") from exc
 
 
 def create_refresh_token(user_id: UUID) -> str:
@@ -169,3 +188,40 @@ def validate_password(password: str) -> bool:
         raise ValueError("Password must contain a special character.")
 
     return True
+
+def create_admin_access_token(admin_id: UUID) -> str:
+    now = datetime.now(timezone.utc)
+
+    payload = {
+        "sub": str(admin_id),
+        "iat": now,
+        "exp": now + timedelta(minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES),
+        "iss": JWT_ISSUER,
+        "aud": ADMIN_JWT_AUDIENCE,
+        "scope": "admin",
+        "token_type": "access",
+    }
+
+    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+
+
+def create_admin_refresh_token(admin_id: UUID) -> str:
+    now = datetime.now(timezone.utc)
+    return jwt.encode({
+        "sub": str(admin_id), "iat": now,
+        "exp": now + timedelta(days=JWT_REFRESH_TOKEN_EXPIRE_DAYS),
+        "iss": JWT_ISSUER, "aud": ADMIN_JWT_AUDIENCE,
+        "scope": "admin", "token_type": "refresh", "jti": str(uuid4()),
+    }, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+
+
+def decode_admin_refresh_token(token: str) -> tuple[UUID, UUID]:
+    payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM],
+        issuer=JWT_ISSUER, audience=ADMIN_JWT_AUDIENCE,
+        options={"require": ["sub", "iat", "exp", "iss", "aud", "token_type", "jti", "scope"]})
+    if payload["token_type"] != "refresh" or payload["scope"] != "admin":
+        raise jwt.InvalidTokenError("Expected an admin refresh token")
+    try:
+        return UUID(payload["sub"]), UUID(payload["jti"])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise jwt.InvalidTokenError("Invalid admin refresh token payload") from exc

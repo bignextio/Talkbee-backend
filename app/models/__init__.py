@@ -1,5 +1,8 @@
 from app.models.user import User
 from app.models.host import Host
+from app.models.admin_user import AdminUser
+from app.models.admin_auth import AdminRefreshToken
+from app.models.admin_audit_log import AdminAuditLog
 from app.models.host_rating import HostRating
 from app.models.call import Call
 from app.models.call_history import CallHistory
@@ -20,6 +23,7 @@ __all__ = [
     "ReferralCode", "Referral", "ReferralReward",
     "User",
     "Host",
+    "AdminUser", "AdminRefreshToken", "AdminAuditLog",
     "HostRating",
     "Call",
     "CallHistory",
