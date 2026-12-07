@@ -1,0 +1,51 @@
+from enum import StrEnum
+
+
+class AdminRole(StrEnum):
+    SUPER_ADMIN = "super_admin"
+    ADMIN = "admin"
+    SUPPORT = "support"
+    FINANCE = "finance"
+
+
+ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
+    AdminRole.SUPER_ADMIN: {
+        "admins.read",
+        "admins.create",
+        "admins.update",
+        "admins.reset_password",
+        "audit_logs.read",
+        "users.read",
+        "users.block",
+        "wallets.read",
+        "wallets.adjust",
+    },
+    AdminRole.ADMIN: {
+    },
+    AdminRole.SUPPORT: {
+        "users.block",
+    },
+    AdminRole.FINANCE: {
+        "wallets.adjust",
+    },
+}
+
+
+def has_permission(role: AdminRole, permission: str) -> bool:
+    return permission in ROLE_PERMISSIONS.get(role, set())
+
+
+def require_permission(permission: str):
+    from fastapi import Depends, status
+    from app.core.admin_dependencies import get_current_admin
+    from app.core.exceptions import LocalizedHTTPException
+
+    def check_permission(admin=Depends(get_current_admin)):
+        try:
+            role = AdminRole(admin.role)
+        except ValueError:
+            role = None
+        if role is None or not has_permission(role, permission):
+            raise LocalizedHTTPException(status_code=status.HTTP_403_FORBIDDEN, message_key="auth.unauthorized")
+        return admin
+    return check_permission
