@@ -177,7 +177,7 @@
     "reports.admin_update_success": "ವರದಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ",
     "reports.admin_retrieve_failed": "ವರದಿಗಳನ್ನು ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
     "reports.admin_update_failed": "ವರದಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ",
-    "auth.account_suspended": "ಈ TalkBee ಖಾತೆಯನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಅಮಾನತುಗೊಳಿಸಲಾಗಿದೆ",
+    "auth.account_suspended": "ಈ Emotalker ಖಾತೆಯನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಅಮಾನತುಗೊಳಿಸಲಾಗಿದೆ",
     "auth.admin_required": "ನಿರ್ವಾಹಕರ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ",
     "reports.invalid_suspension_expiry": "ಅಮಾನತು ಮುಕ್ತಾಯದ ದಿನಾಂಕ ಮತ್ತು ಸಮಯ ಭವಿಷ್ಯದಲ್ಲಿರಬೇಕು",
     "reports.moderation_account_inactive": "ನಿಷ್ಕ್ರಿಯ ಖಾತೆಯನ್ನು ತಾತ್ಕಾಲಿಕವಾಗಿ ಅಮಾನತುಗೊಳಿಸಲಾಗುವುದಿಲ್ಲ",
@@ -188,7 +188,7 @@
     "reports.moderation_self_restriction": "ನಿರ್ವಾಹಕರು ತಮ್ಮ ಸ್ವಂತ ಖಾತೆಗಳನ್ನು ನಿರ್ಬಂಧಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ",
     "reports.moderation_success": "ಮಾಡರೇಷನ್ ಕ್ರಮ ಯಶಸ್ವಿಯಾಗಿ ಪೂರ್ಣಗೊಂಡಿದೆ",
     "reports.suspension_cannot_be_shortened": "ಅಸ್ತಿತ್ವದಲ್ಲಿರುವ ಅಮಾನತು ಅವಧಿಯನ್ನು ಕಡಿಮೆ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ",
-    "notification.moderation_warning": "TalkBee ಸಮುದಾಯ ಮಾರ್ಗಸೂಚಿಗಳನ್ನು ಉಲ್ಲಂಘಿಸಿದ್ದಕ್ಕಾಗಿ ನಿಮಗೆ ಎಚ್ಚರಿಕೆ ನೀಡಲಾಗಿದೆ.",
+    "notification.moderation_warning": "Emotalker ಸಮುದಾಯ ಮಾರ್ಗಸೂಚಿಗಳನ್ನು ಉಲ್ಲಂಘಿಸಿದ್ದಕ್ಕಾಗಿ ನಿಮಗೆ ಎಚ್ಚರಿಕೆ ನೀಡಲಾಗಿದೆ.",
     "warnings.list_success": "ಎಚ್ಚರಿಕೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ",
     "warnings.retrieve_failed": "ಖಾತೆಯ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
 }

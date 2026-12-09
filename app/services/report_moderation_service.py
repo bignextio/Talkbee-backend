@@ -342,7 +342,7 @@ def moderate_report(
                 "warning_id": str(audit.id),
                 "message": (
                     "You have received a warning for violating "
-                    "TalkBee community guidelines."
+                    "Emotalker community guidelines."
                 ),
                 "created_at": now.isoformat(),
             },

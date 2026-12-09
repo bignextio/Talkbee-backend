@@ -167,7 +167,7 @@ def test_suspended_account_is_denied(
 
     assert response.status_code == 403
     assert response.json()["detail"] == (
-        "This TalkBee account is temporarily suspended"
+        "This Emotalker account is temporarily suspended"
     )
 
 

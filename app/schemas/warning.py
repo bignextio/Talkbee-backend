@@ -34,7 +34,7 @@ class WarningListResponse(BaseModel):
                             ),
                             "message": (
                                 "You have received a warning for violating "
-                                "TalkBee community guidelines."
+                                "Emotalker community guidelines."
                             ),
                             "created_at": "2026-12-09T10:30:00Z",
                         }

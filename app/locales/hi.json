@@ -177,7 +177,7 @@
     "reports.admin_update_success": "रिपोर्ट सफलतापूर्वक अपडेट की गई",
     "reports.admin_retrieve_failed": "रिपोर्टें प्राप्त करने में असमर्थ",
     "reports.admin_update_failed": "रिपोर्ट अपडेट करने में असमर्थ",
-    "auth.account_suspended": "यह TalkBee खाता अस्थायी रूप से निलंबित है",
+    "auth.account_suspended": "यह Emotalker खाता अस्थायी रूप से निलंबित है",
     "auth.admin_required": "प्रशासक की अनुमति आवश्यक है",
     "reports.invalid_suspension_expiry": "निलंबन समाप्ति की तारीख और समय भविष्य में होने चाहिए",
     "reports.moderation_account_inactive": "निष्क्रिय खाते को अस्थायी रूप से निलंबित नहीं किया जा सकता",
@@ -188,7 +188,7 @@
     "reports.moderation_self_restriction": "व्यवस्थापक अपने स्वयं के खातों पर प्रतिबंध नहीं लगा सकते",
     "reports.moderation_success": "मॉडरेशन कार्रवाई सफलतापूर्वक पूरी हुई",
     "reports.suspension_cannot_be_shortened": "मौजूदा निलंबन अवधि को कम नहीं किया जा सकता",
-    "notification.moderation_warning": "TalkBee के सामुदायिक दिशानिर्देशों का उल्लंघन करने के लिए आपको चेतावनी दी गई है।",
+    "notification.moderation_warning": "Emotalker के सामुदायिक दिशानिर्देशों का उल्लंघन करने के लिए आपको चेतावनी दी गई है।",
     "warnings.list_success": "चेतावनियाँ सफलतापूर्वक प्राप्त हुईं",
     "warnings.retrieve_failed": "खाते की चेतावनियाँ प्राप्त नहीं हो सकीं। कृपया बाद में पुनः प्रयास करें।"
 }

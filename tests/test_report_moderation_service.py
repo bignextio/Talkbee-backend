@@ -624,7 +624,7 @@ def test_all_actions_create_audit_record(env, action):
             "warning_id": str(audit.id),
             "message": (
                 "You have received a warning for violating "
-                "TalkBee community guidelines."
+                "Emotalker community guidelines."
             ),
             "created_at": audit.created_at.isoformat(),
         }

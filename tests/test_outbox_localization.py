@@ -434,7 +434,7 @@ WARNING_MESSAGE_KEY = "notification.moderation_warning"
 
 WARNING_ENGLISH_MESSAGE = (
     "You have received a warning for violating "
-    "TalkBee community guidelines."
+    "Emotalker community guidelines."
 )
 
 

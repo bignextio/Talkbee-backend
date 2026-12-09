@@ -177,7 +177,7 @@
     "reports.admin_update_success": "Report updated successfully",
     "reports.admin_retrieve_failed": "Unable to retrieve reports",
     "reports.admin_update_failed": "Unable to update the report",
-    "auth.account_suspended": "This TalkBee account is temporarily suspended",
+    "auth.account_suspended": "This Emotalker account is temporarily suspended",
     "auth.admin_required": "Administrator access is required",
     "reports.invalid_suspension_expiry": "Suspension expiry must be a valid future date and time",
     "reports.moderation_account_inactive": "An inactive account cannot be temporarily suspended",
@@ -188,7 +188,7 @@
     "reports.moderation_self_restriction": "Administrators cannot restrict their own accounts",
     "reports.moderation_success": "Moderation action completed successfully",
     "reports.suspension_cannot_be_shortened": "An existing suspension period cannot be shortened",
-    "notification.moderation_warning": "You have received a warning for violating TalkBee community guidelines.",
+    "notification.moderation_warning": "You have received a warning for violating Emotalker community guidelines.",
     "warnings.list_success": "Warnings retrieved successfully",
     "warnings.retrieve_failed": "Unable to retrieve account warnings. Please try again later."
 }

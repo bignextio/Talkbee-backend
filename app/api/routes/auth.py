@@ -537,7 +537,7 @@ def logout(
             },
         },
         403: {
-            "description": "The TalkBee account is inactive or temporarily suspended."
+            "description": "The Emotalker account is inactive or temporarily suspended."
         },
         409: {
             "description": "A conflicting account already uses the email."

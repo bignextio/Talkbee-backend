@@ -43,7 +43,7 @@ class ReportStatus(str, enum.Enum):
 
 
 class UserReport(Base):
-    """Report submitted against a TalkBee user or host."""
+    """Report submitted against an Emotalker user or host."""
 
     __tablename__ = "user_reports"
 
