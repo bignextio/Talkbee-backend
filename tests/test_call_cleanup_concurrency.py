@@ -446,8 +446,18 @@ def test_before_connection_expiry_is_failed_and_notified(call_factory):
     with sessions() as db:
         assert db.get(Call, call_id).status == "failed"
     livekit = type("LiveKit", (), {"delete_room": AsyncMock(return_value=True)})()
-    presence = type("Presence", (), {"release_host_busy": AsyncMock()})()
+    presence = type(
+    "Presence",
+    (),
+    {
+        "release_host_reservation": AsyncMock(return_value=True),
+        "release_host_busy": AsyncMock(return_value=True),
+    },
+    )()
     assert asyncio.run(call_termination_service.process_termination_request(call_id, livekit, presence))
+    presence.release_host_reservation.assert_awaited_once()
+    presence.release_host_busy.assert_awaited_once()
+    livekit.delete_room.assert_awaited_once()
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(OutboxEvent).where(
             OutboxEvent.aggregate_id == call_id, OutboxEvent.event_type == "call_ended"

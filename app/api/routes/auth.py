@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.exceptions import LocalizedHTTPException
 
+from app.core.account_status import is_account_suspended
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.localization import get_request_language, translate
@@ -27,6 +28,7 @@ from app.services.google_auth import verify_google_token
 from app.services.google_user_service import (
     GoogleAccountConflictError,
     InactiveUserError,
+    SuspendedUserError,
     get_or_create_google_user,
 )
 from app.services.refresh_token_service import (
@@ -99,7 +101,7 @@ class UpdateLanguageRequest(BaseModel):
     ),
     responses={200: {"description": "User profile retrieved successfully."},
                401: {"description": "Missing, invalid, expired or non-access token, or unknown account."},
-               403: {"description": "Account is inactive."}},
+               403: {"description": "Account is inactive or temporarily suspended."}},
 )
 def get_my_profile(
     current_user: User = Depends(get_current_user),
@@ -246,7 +248,7 @@ def update_my_language(
         401: {
             "description": (
                 "Refresh token is invalid, expired, revoked, "
-                "or belongs to an inactive account."
+                "or belongs to an inactive or suspended account."
             )
         },
         500: {
@@ -278,6 +280,10 @@ def refresh_access_token(
     user = db.get(User, user_id)
 
     if user is None or not user.is_active:
+        raise unauthorized
+
+    # BIGNEXT-35: Prevent suspended accounts from refreshing tokens
+    if is_account_suspended(user):
         raise unauthorized
 
     try:
@@ -531,7 +537,7 @@ def logout(
             },
         },
         403: {
-            "description": "The TalkBee account is inactive."
+            "description": "The TalkBee account is inactive or temporarily suspended."
         },
         409: {
             "description": "A conflicting account already uses the email."
@@ -607,6 +613,17 @@ def google_login(
             status_code=403,
             detail=translate(
                 "auth.account_inactive",
+                language,
+            ),
+        )
+
+    except SuspendedUserError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=403,
+            detail=translate(
+                "auth.account_suspended",
                 language,
             ),
         )

@@ -100,6 +100,7 @@ def test_refresh_localization(
         else SimpleNamespace(
             id=user_id,
             is_active=scenario != "inactive_user",
+            suspended_until=None,
         )
     )
 
