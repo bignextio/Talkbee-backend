@@ -27,6 +27,7 @@ from app.core.database import engine
 from app.api.routes.auth import router as auth_router
 from app.api.routes.reports import router as reports_router
 from app.api.routes.admin_reports import router as admin_reports_router
+from app.api.routes.admin import router as admin_router
 from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
