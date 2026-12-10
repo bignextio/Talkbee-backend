@@ -104,6 +104,16 @@ class CoinPurchaseData(BaseModel):
     purchase_reference: str
     payment_status: str
     package: CoinPackageData
+    razorpay_order_id: str | None = Field(
+        default=None, description="Razorpay order to pass to Checkout as `order_id`.",
+    )
+    razorpay_key_id: str | None = Field(
+        default=None, description="Public Razorpay key id to pass to Checkout as `key`.",
+    )
+    amount: int | None = Field(
+        default=None, description="Order amount in the currency's minor unit (paise for INR).",
+    )
+    currency: str | None = None
 
 
 class CoinPurchaseResponse(BaseModel):
@@ -112,8 +122,51 @@ class CoinPurchaseResponse(BaseModel):
             "purchase_id": "66666666-6666-4666-8666-666666666666",
             "purchase_reference": "TB-66666666666646668666666666666666",
             "payment_status": "pending", "package": _PACKAGE_EXAMPLE,
+            "razorpay_order_id": "order_PZ5mXx1Hc2yQ3T", "razorpay_key_id": "rzp_test_1DP5mmOlF5G5ag",
+            "amount": 4900, "currency": "INR",
         },
     }]})
     success: bool = True
     message: str
     data: CoinPurchaseData
+
+
+class CoinPurchaseVerifyRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="ignore",
+        json_schema_extra={"examples": [{
+            "purchase_id": "66666666-6666-4666-8666-666666666666",
+            "razorpay_order_id": "order_PZ5mXx1Hc2yQ3T",
+            "razorpay_payment_id": "pay_PZ5nA9cH1wq2Lk",
+            "razorpay_signature": "9ef4dffbfd84f1318f6739a3ce19f9d85851857ae648f114332d8401e0949a3d",
+        }]},
+    )
+    purchase_id: UUID = Field(description="Purchase id returned by /purchase/initiate.")
+    razorpay_order_id: str = Field(
+        min_length=1, max_length=64, description="`razorpay_order_id` from the Checkout success response.",
+    )
+    razorpay_payment_id: str = Field(
+        min_length=1, max_length=64, description="`razorpay_payment_id` from the Checkout success response.",
+    )
+    razorpay_signature: str = Field(
+        min_length=1, max_length=256, description="`razorpay_signature` from the Checkout success response.",
+    )
+
+
+class CoinPurchaseVerifyData(BaseModel):
+    purchase_id: UUID = Field(description="The verified purchase.")
+    payment_status: str = Field(description="`paid` once the coins are credited.")
+    coins_credited: int = Field(description="Coins this purchase added to the wallet.")
+    balance_coins: int = Field(description="Wallet balance after crediting.")
+
+
+class CoinPurchaseVerifyResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "success": True, "message": "Coin purchase confirmed", "data": {
+            "purchase_id": "66666666-6666-4666-8666-666666666666",
+            "payment_status": "paid", "coins_credited": 100, "balance_coins": 1020,
+        },
+    }]})
+    success: bool = True
+    message: str
+    data: CoinPurchaseVerifyData

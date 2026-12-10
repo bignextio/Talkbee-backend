@@ -28,6 +28,14 @@ class CoinPurchase(Base):
             "purchase_reference",
             name="uq_coin_purchases_purchase_reference",
         ),
+        UniqueConstraint(
+            "provider_order_id",
+            name="uq_coin_purchases_provider_order_id",
+        ),
+        UniqueConstraint(
+            "provider_payment_id",
+            name="uq_coin_purchases_provider_payment_id",
+        ),
         CheckConstraint(
             "payment_status IN ('pending', 'paid', 'failed', 'refunded')",
             name="ck_coin_purchases_payment_status",
@@ -70,6 +78,11 @@ class CoinPurchase(Base):
         server_default=text("'pending'"),
     )
     payment_provider: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    provider_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
