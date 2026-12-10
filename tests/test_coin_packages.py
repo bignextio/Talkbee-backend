@@ -24,6 +24,24 @@ from app.models.wallet_transaction import WalletTransaction
 from app.services.wallet_service import record_locked_wallet_change
 
 
+@pytest.fixture(autouse=True)
+def fake_razorpay(monkeypatch):
+    """Initiation now creates a Razorpay order; never call the real API."""
+    from app.core.config import settings
+    from app.services import razorpay_service
+
+    monkeypatch.setattr(settings, "RAZORPAY_KEY_ID", "rzp_test_key")
+    monkeypatch.setattr(settings, "RAZORPAY_KEY_SECRET", "rzp_test_secret")
+    monkeypatch.setattr(
+        razorpay_service, "create_order",
+        lambda *, amount, currency, receipt, notes=None: razorpay_service.RazorpayOrder(
+            order_id=f"order_{uuid4().hex[:14]}",
+            amount_paise=razorpay_service.to_minor_units(amount),
+            currency=currency,
+        ),
+    )
+
+
 @pytest.fixture(scope="module")
 def pg_engine():
     url = os.getenv("CALLS_TEST_DATABASE_URL")
@@ -141,7 +159,8 @@ def test_purchase_persists_pending_snapshot_and_distinct_references(api):
         assert purchase.purchase_reference == item["purchase_reference"]
         assert purchase.payment_status == item["payment_status"] == "pending"
         assert (purchase.amount, purchase.coin_amount, purchase.bonus_coins, purchase.total_coins, purchase.currency) == (Decimal("49.25"), 100, 5, 105, "INR")
-        assert purchase.payment_provider is None
+        assert purchase.payment_provider == "razorpay"
+        assert purchase.provider_order_id.startswith("order_")
         assert item["package"] == expected_package(packages[0])
 
 

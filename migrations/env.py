@@ -9,6 +9,10 @@ from app.models import User  # noqa: F401 - register model metadata
 from app.models.refresh_token import RefreshToken
 from app.models.support_ticket import SupportTicket  # noqa: F401 - register model metadata
 from app.models.call import Call  # noqa: F401 - register model metadata
+from app.models.call_history import CallHistory  # noqa: F401 - register model metadata
+from app.models.admin_user import AdminUser  # noqa: F401 - register model metadata
+from app.models.admin_auth import AdminRefreshToken  # noqa: F401 - register model metadata
+from app.models.admin_audit_log import AdminAuditLog  # noqa: F401 - register model metadata
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))

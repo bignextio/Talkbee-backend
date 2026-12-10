@@ -1,13 +1,15 @@
 """Authenticated wallet and coin ledger endpoints."""
 
+import json
 import logging
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.exceptions import LocalizedHTTPException
@@ -24,7 +26,10 @@ from app.models.coin_purchase import CoinPurchase
 from app.schemas.wallet import (
     CoinPackageData, CoinPackageListResponse, CoinPackageResponse,
     CoinPurchaseCreate, CoinPurchaseData, CoinPurchaseResponse,
+    CoinPurchaseVerifyData, CoinPurchaseVerifyRequest, CoinPurchaseVerifyResponse,
 )
+from app.services import razorpay_service
+from app.services.coin_purchase_service import lock_purchase_by_order, settle_paid_purchase
 
 
 logger = logging.getLogger(__name__)
@@ -251,8 +256,17 @@ def get_coin_package(
 @router.post(
     "/purchase/initiate", response_model=CoinPurchaseResponse, status_code=201,
     summary="Initiate Coin Purchase",
-    description="Creates a pending purchase for the authenticated user using database package pricing and coin quantities. Does not credit coins or change the wallet ledger. Requires a Bearer access token.",
-    responses={401: {"description": "Authentication required."}, 404: {"description": "Active package not found."}, 503: {"description": "Purchase storage is temporarily unavailable."}},
+    description=(
+        "Creates a pending purchase priced from the database and a matching Razorpay order. "
+        "Open Razorpay Checkout with the returned `razorpay_key_id` and `razorpay_order_id`, "
+        "then call `/purchase/verify`. Does not credit coins. Requires a Bearer access token."
+    ),
+    responses={
+        401: {"description": "Authentication required."},
+        404: {"description": "Active package not found."},
+        502: {"description": "Razorpay could not create the order."},
+        503: {"description": "Payments are not configured or purchase storage is unavailable."},
+    },
 )
 def initiate_coin_purchase(
     request: CoinPurchaseCreate,
@@ -262,16 +276,35 @@ def initiate_coin_purchase(
     package = _active_package(db, request.package_id)
     # Capture the selected values before committing or reloading the catalog.
     package_data = CoinPackageData.model_validate(package)
+    if not razorpay_service.is_configured():
+        logger.error("Coin purchase requested but Razorpay is not configured")
+        raise HTTPException(status_code=503, detail="Payments are temporarily unavailable")
+
+    purchase_reference = f"TB-{uuid4().hex}"
+    # Create the gateway order before touching the DB so no transaction is
+    # held open across the network call.
+    try:
+        order = razorpay_service.create_order(
+            amount=package.price,
+            currency=package.currency,
+            receipt=purchase_reference,
+            notes={"purchase_reference": purchase_reference, "package_id": str(package.id)},
+        )
+    except razorpay_service.RazorpayAPIError as exc:
+        raise HTTPException(status_code=502, detail="Could not start the payment. Please try again.") from exc
+
     purchase = CoinPurchase(
         user_id=current_user.id,
         package_id=package.id,
-        purchase_reference=f"TB-{uuid4().hex}",
+        purchase_reference=purchase_reference,
         coin_amount=package.coin_amount,
         bonus_coins=package.bonus_coins,
         total_coins=package.coin_amount + package.bonus_coins,
         amount=package.price,
         currency=package.currency,
         payment_status="pending",
+        payment_provider="razorpay",
+        provider_order_id=order.order_id,
     )
     try:
         db.add(purchase)
@@ -281,6 +314,10 @@ def initiate_coin_purchase(
             purchase_reference=purchase.purchase_reference,
             payment_status=purchase.payment_status,
             package=package_data,
+            razorpay_order_id=order.order_id,
+            razorpay_key_id=settings.RAZORPAY_KEY_ID,
+            amount=order.amount_paise,
+            currency=order.currency,
         )
         db.commit()
     except SQLAlchemyError as exc:
@@ -288,3 +325,102 @@ def initiate_coin_purchase(
         logger.warning("Coin purchase initiation failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
     return CoinPurchaseResponse(message="Coin purchase initiated successfully", data=data)
+
+
+@router.post(
+    "/purchase/verify", response_model=CoinPurchaseVerifyResponse,
+    summary="Verify Coin Purchase",
+    description=(
+        "Confirms a Razorpay Checkout payment using the signature Checkout returned, "
+        "then credits the purchased coins once. Safe to retry. Requires a Bearer access token."
+    ),
+    responses={
+        400: {"description": "Signature or order does not match this purchase."},
+        401: {"description": "Authentication required."},
+        404: {"description": "Purchase not found for this user."},
+        409: {"description": "Purchase was already failed or refunded."},
+    },
+)
+def verify_coin_purchase(
+    request: CoinPurchaseVerifyRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CoinPurchaseVerifyResponse:
+    purchase = db.scalar(
+        select(CoinPurchase)
+        .where(CoinPurchase.id == request.purchase_id, CoinPurchase.user_id == current_user.id)
+        .with_for_update()
+    )
+    if purchase is None:
+        raise HTTPException(status_code=404, detail="Coin purchase not found")
+    if purchase.provider_order_id != request.razorpay_order_id:
+        raise HTTPException(status_code=400, detail="Payment does not match this purchase")
+    if not razorpay_service.verify_payment_signature(
+        order_id=request.razorpay_order_id,
+        payment_id=request.razorpay_payment_id,
+        signature=request.razorpay_signature,
+    ):
+        logger.warning("Rejected coin purchase %s: invalid Razorpay signature", purchase.id)
+        raise HTTPException(status_code=400, detail="Payment could not be verified")
+
+    try:
+        settled = settle_paid_purchase(db, purchase, request.razorpay_payment_id)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This purchase can no longer be completed") from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Coin purchase settlement failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
+
+    return CoinPurchaseVerifyResponse(
+        message="Coin purchase confirmed",
+        data=CoinPurchaseVerifyData(
+            purchase_id=settled.purchase.id,
+            payment_status=settled.purchase.payment_status,
+            coins_credited=settled.coins_credited,
+            balance_coins=settled.balance_coins,
+        ),
+    )
+
+
+@router.post(
+    "/purchase/razorpay-webhook", status_code=200, include_in_schema=False,
+)
+async def razorpay_webhook(
+    request: Request,
+    x_razorpay_signature: str = Header(default=""),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Credit purchases Razorpay reports as paid even if the app never verified.
+
+    Configure in the Razorpay dashboard with the `payment.captured` and
+    `order.paid` events and the same secret as RAZORPAY_WEBHOOK_SECRET.
+    """
+
+    if not settings.RAZORPAY_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Webhook not configured")
+    body = await request.body()
+    if not razorpay_service.verify_webhook_signature(body=body, signature=x_razorpay_signature):
+        raise HTTPException(status_code=400, detail="Invalid signature")
+
+    try:
+        event = json.loads(body)
+        payment = event["payload"]["payment"]["entity"]
+        order_id, payment_id = payment["order_id"], payment["id"]
+    except (ValueError, KeyError, TypeError):
+        return {"status": "ignored"}
+    if event.get("event") not in {"payment.captured", "order.paid"} or not order_id:
+        return {"status": "ignored"}
+
+    purchase = lock_purchase_by_order(db, order_id)
+    if purchase is None:
+        return {"status": "ignored"}
+    try:
+        settle_paid_purchase(db, purchase, payment_id)
+        db.commit()
+    except ValueError:
+        db.rollback()
+        return {"status": "ignored"}
+    return {"status": "ok"}

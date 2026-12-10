@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     CALL_RING_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
     CALL_MINIMUM_INITIAL_BALANCE_MINUTES: int = Field(default=1, ge=1)
     CALL_BILLING_POLL_SECONDS: int = Field(default=5, ge=1, le=60)
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+    RAZORPAY_API_BASE_URL: str = "https://api.razorpay.com/v1"
+    RAZORPAY_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
 
     model_config = SettingsConfigDict(
         env_file=".env",
