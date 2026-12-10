@@ -1,9 +1,13 @@
 """Deliver durable participant events and retry persisted call cleanup jobs."""
+
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+
 from sqlalchemy import select
+
 from app.core.redis import RedisConnectionManager
 from app.core.database import SessionLocal
 from app.models.outbox_event import OutboxEvent
@@ -14,70 +18,135 @@ from app.services.presence_service import PresenceService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import process_termination_request
 
+
 log = logging.getLogger(__name__)
+
 
 def _claim():
     with SessionLocal() as db:
-        event = db.scalar(select(OutboxEvent).where(OutboxEvent.published_at.is_(None), OutboxEvent.available_at <= datetime.now(timezone.utc)).order_by(OutboxEvent.available_at).with_for_update(skip_locked=True).limit(1))
+        event = db.scalar(
+            select(OutboxEvent)
+            .where(
+                OutboxEvent.published_at.is_(None),
+                OutboxEvent.available_at <= datetime.now(timezone.utc),
+            )
+            .order_by(OutboxEvent.available_at)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+
         if event is None:
             return None
+
         event.attempts += 1
-        event.available_at = datetime.now(timezone.utc) + timedelta(minutes=5)
-        result = (event.id, event.event_type, dict(event.payload))
+        event.available_at = (
+            datetime.now(timezone.utc) + timedelta(minutes=5)
+        )
+
+        result = (
+            event.id,
+            event.event_type,
+            dict(event.payload),
+        )
+
         db.commit()
+
         return result
+
 
 def _mark(event_id, error=None):
     with SessionLocal() as db:
         event = db.get(OutboxEvent, event_id)
+
         if event is None:
             return
+
         if error is None:
             event.published_at = datetime.now(timezone.utc)
             event.last_error = None
+
         else:
             event.last_error = error[:2000]
-            event.available_at = datetime.now(timezone.utc) + timedelta(seconds=min(300, 2 ** min(event.attempts, 8)))
+
+            event.available_at = (
+                datetime.now(timezone.utc)
+                + timedelta(
+                    seconds=min(
+                        300,
+                        2 ** min(event.attempts, 8),
+                    )
+                )
+            )
+
         db.commit()
 
 
 def _get_recipient_language(payload: dict) -> str:
     """Resolve the notification recipient's preferred language."""
+
     target_type = payload.get("target_type")
 
-    if target_type == "caller" and payload.get("target_id"):
+    # Both caller and user targets reference a User ID.
+    if target_type in {"caller", "user"} and payload.get("target_id"):
         recipient_id = payload["target_id"]
         recipient_type = "caller"
+
     elif payload.get("host_id"):
         recipient_id = payload["host_id"]
         recipient_type = "host"
+
     else:
         return "en"
 
     try:
         recipient_uuid = UUID(str(recipient_id))
+
     except (ValueError, TypeError):
         return "en"
 
     with SessionLocal() as db:
+
         if recipient_type == "caller":
             language = db.scalar(
                 select(User.preferred_language).where(
                     User.id == recipient_uuid
                 )
             )
+
         else:
             language = db.scalar(
                 select(User.preferred_language)
-                .join(Host, Host.user_id == User.id)
-                .where(Host.id == recipient_uuid)
+                .join(
+                    Host,
+                    Host.user_id == User.id,
+                )
+                .where(
+                    Host.id == recipient_uuid
+                )
             )
 
     return detect_language(language)
 
 
-def _localize_event_payload(kind: str, payload: dict) -> dict:
+def _localize_event_payload(
+    kind: str,
+    payload: dict,
+) -> dict:
     """Translate known user-facing messages without changing routing."""
+
+    # Localize administrator warning notifications.
+    if kind == "moderation.warning":
+        language = _get_recipient_language(payload)
+
+        return {
+            **payload,
+            "message": translate(
+                "notification.moderation_warning",
+                language,
+            ),
+        }
+
+    # Preserve existing insufficient balance localization.
     if kind != "call.insufficient_balance":
         return payload
 
@@ -99,43 +168,124 @@ def _localize_event_payload(kind: str, payload: dict) -> dict:
 
 async def run():
     manager = RedisConnectionManager()
+
     redis = await manager.connect()
+
     presence = PresenceService(redis)
+
     livekit = None
+
     try:
         while True:
+
             item = await asyncio.to_thread(_claim)
+
             if item is None:
                 await asyncio.sleep(1)
                 continue
+
             event_id, kind, payload = item
+
             try:
                 host_id = payload.get("host_id")
                 target_id = payload.get("target_id")
                 target_type = payload.get("target_type")
-                if kind == "call.insufficient_balance":
+
+                # Localize supported user-facing notifications.
+                if kind in {
+                    "call.insufficient_balance",
+                    "moderation.warning",
+                }:
                     payload = await asyncio.to_thread(
-                        _localize_event_payload, kind, payload
+                        _localize_event_payload,
+                        kind,
+                        payload,
                     )
+
                 payload["event_id"] = str(event_id)
+
+                # Process persisted call cleanup requests.
                 if kind == "call_cleanup":
+
                     call_id = UUID(payload["call_id"])
+
                     if livekit is None:
                         livekit = LiveKitService()
-                    await process_termination_request(call_id, livekit, presence)
-                elif target_type == "caller" and target_id:
-                    await redis.publish(f"talkbee:presence:user:{target_id}:events", __import__("json").dumps({"event": kind, "data": {k:v for k,v in payload.items() if k not in {"target_id", "target_type", "host_id"}}}))
+
+                    await process_termination_request(
+                        call_id,
+                        livekit,
+                        presence,
+                    )
+
+                # Publish caller and general user events.
+                # General user events include moderation warnings.
+                elif target_type in {"caller", "user"} and target_id:
+
+                    data = {
+                        key: value
+                        for key, value in payload.items()
+                        if key not in {
+                            "target_id",
+                            "target_type",
+                            "host_id",
+                        }
+                    }
+
+                    await redis.publish(
+                        f"talkbee:presence:user:{target_id}:events",
+                        json.dumps(
+                            {
+                                "event": kind,
+                                "data": data,
+                            }
+                        ),
+                    )
+
+                # Preserve existing host event delivery.
                 elif host_id:
-                    data = {key: value for key, value in payload.items() if key not in {"host_id", "target_id", "target_type"}}
-                    await presence.publish_host_event(host_id, kind, data)
-                await asyncio.to_thread(_mark, event_id)
+
+                    data = {
+                        key: value
+                        for key, value in payload.items()
+                        if key not in {
+                            "host_id",
+                            "target_id",
+                            "target_type",
+                        }
+                    }
+
+                    await presence.publish_host_event(
+                        host_id,
+                        kind,
+                        data,
+                    )
+
+                await asyncio.to_thread(
+                    _mark,
+                    event_id,
+                )
+
             except Exception as exc:
-                log.warning("Outbox delivery failed (%s)", type(exc).__name__)
-                await asyncio.to_thread(_mark, event_id, str(exc))
+
+                log.warning(
+                    "Outbox delivery failed (%s)",
+                    type(exc).__name__,
+                )
+
+                await asyncio.to_thread(
+                    _mark,
+                    event_id,
+                    str(exc),
+                )
+
     finally:
+
         if livekit is not None:
             await livekit.aclose()
+
         await manager.close()
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)

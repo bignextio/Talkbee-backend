@@ -1,4 +1,5 @@
-﻿import json
+﻿
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -206,6 +207,7 @@ def test_profile_response_localization(
         name="Test User",
         profile_picture=None,
         is_active=scenario != "inactive_user",
+        suspended_until=None,
         created_at=datetime.now(timezone.utc),
     )
 

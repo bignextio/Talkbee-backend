@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.account_status import is_account_suspended
 from app.models.user import User
 from app.core.config import settings
 from app.services.wallet_service import get_or_create_wallet
@@ -15,6 +16,10 @@ class GoogleAccountConflictError(Exception):
 
 class InactiveUserError(Exception):
     """The user account has been deactivated."""
+
+
+class SuspendedUserError(Exception):
+    """The user account is temporarily suspended."""
 
 
 def get_or_create_google_user(
@@ -39,6 +44,10 @@ def get_or_create_google_user(
     if user is not None:
         if not user.is_active:
             raise InactiveUserError()
+
+        # BIGNEXT-35: Temporary suspension enforcement
+        if is_account_suspended(user):
+            raise SuspendedUserError()
 
         get_or_create_wallet(db, user.id)
         return user, False
@@ -77,6 +86,10 @@ def get_or_create_google_user(
         if user is not None:
             if not user.is_active:
                 raise InactiveUserError()
+
+            # BIGNEXT-35: Temporary suspension enforcement
+            if is_account_suspended(user):
+                raise SuspendedUserError()
 
             get_or_create_wallet(db, user.id)
             return user, False

@@ -1,4 +1,3 @@
-
 """Authenticated host presence REST and WebSocket endpoints."""
 
 import asyncio
@@ -29,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.account_status import is_account_suspended
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.dependencies import get_current_user, get_presence_service
@@ -94,6 +94,7 @@ _MAX_MESSAGE_BYTES = 4096
 _MAX_MESSAGES_PER_MINUTE = 30
 _MAX_INVALID_MESSAGES = 3
 _MAX_CLOSE_REASON_BYTES = 123
+_ACCOUNT_RECHECK_SECONDS = 15
 
 
 def _owned_host(db: Session, user_id: UUID) -> Host:
@@ -114,6 +115,10 @@ def _owned_host(db: Session, user_id: UUID) -> Host:
     return host
 
 
+class SuspendedHostError(PermissionError):
+    """The host account is temporarily suspended."""
+
+
 def _active_host_ids(user_id: UUID) -> tuple[UUID, UUID]:
     """Load the authenticated user and active host in a worker thread."""
 
@@ -122,6 +127,12 @@ def _active_host_ids(user_id: UUID) -> tuple[UUID, UUID]:
 
         if user is None or not user.is_active:
             raise PermissionError("Account is not active")
+
+        # BIGNEXT-35: Temporary suspension enforcement
+        if is_account_suspended(user):
+            raise SuspendedHostError(
+                "Account is temporarily suspended"
+            )
 
         host = db.scalar(
             select(Host).where(
@@ -381,6 +392,48 @@ async def _next_websocket_activity(
         )
 
 
+async def _validate_connected_host(
+    websocket: WebSocket,
+    host_id: UUID,
+    user_id: UUID,
+    language: str,
+) -> bool:
+    """Revalidate account access for an existing WebSocket."""
+
+    try:
+        active_host_id, _ = await run_in_threadpool(
+            _active_host_ids,
+            user_id,
+        )
+
+        if active_host_id != host_id:
+            raise PermissionError("Host profile changed")
+
+    except SuspendedHostError:
+        await _close_socket(
+            websocket,
+            4403,
+            _localized_close_reason(
+                "auth.account_suspended",
+                language,
+            ),
+        )
+        return False
+
+    except PermissionError:
+        await _close_socket(
+            websocket,
+            4403,
+            _localized_close_reason(
+                "ws.active_host_required",
+                language,
+            ),
+        )
+        return False
+
+    return True
+
+
 @router.websocket("/api/v1/ws/host")
 async def host_presence_websocket(
     websocket: WebSocket,
@@ -443,6 +496,16 @@ async def host_presence_websocket(
             _active_host_ids,
             user_id,
         )
+    except SuspendedHostError:
+        await _close_socket(
+            websocket,
+            4403,
+            _localized_close_reason(
+                "auth.account_suspended",
+                language,
+            ),
+        )
+        return
     except PermissionError:
         await _close_socket(
             websocket,
@@ -496,10 +559,25 @@ async def host_presence_websocket(
         )
 
         last_heartbeat = time.monotonic()
+        last_account_check = last_heartbeat
         message_times: deque[float] = deque()
         invalid_messages = 0
 
         while True:
+            if (
+                time.monotonic() - last_account_check
+                >= _ACCOUNT_RECHECK_SECONDS
+            ):
+                if not await _validate_connected_host(
+                    websocket,
+                    host_id,
+                    user_id,
+                    language,
+                ):
+                    break
+
+                last_account_check = time.monotonic()
+
             timeout = (
                 settings.HOST_PRESENCE_HEARTBEAT_SECONDS
                 + settings.HOST_PRESENCE_RECONNECT_GRACE_SECONDS
@@ -536,6 +614,16 @@ async def host_presence_websocket(
 
             if source == "server":
                 if message and isinstance(message.get("data"), str):
+                    if not await _validate_connected_host(
+                        websocket,
+                        host_id,
+                        user_id,
+                        language,
+                    ):
+                        break
+
+                    last_account_check = time.monotonic()
+
                     try:
                         await websocket.send_text(message["data"])
                     except WebSocketDisconnect:
@@ -640,6 +728,17 @@ async def host_presence_websocket(
 
                 continue
 
+            # BIGNEXT-35: Revalidate before client operations.
+            if not await _validate_connected_host(
+                websocket,
+                host_id,
+                user_id,
+                language,
+            ):
+                break
+
+            last_account_check = time.monotonic()
+
             if isinstance(client_event, _HeartbeatEvent):
                 try:
                     value = await presence.heartbeat(
@@ -668,14 +767,6 @@ async def host_presence_websocket(
 
             else:
                 try:
-                    active_host_id, _ = await run_in_threadpool(
-                        _active_host_ids,
-                        user_id,
-                    )
-
-                    if active_host_id != host_id:
-                        raise PermissionError("Host profile changed")
-
                     if isinstance(client_event, _SetAwayEvent):
                         await presence.set_host_away(
                             host_id,

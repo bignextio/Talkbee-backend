@@ -21,8 +21,17 @@ def test_start_call_request_accepts_supported_media_and_uuid():
 
 
 def test_prepare_call_reuses_transaction_started_by_authentication():
-    caller = SimpleNamespace(id=uuid4(), is_active=True)
-    host_user = SimpleNamespace(id=uuid4(), is_active=True)
+    caller = SimpleNamespace(
+        id=uuid4(),
+        is_active=True,
+        suspended_until=None,
+    )
+
+    host_user = SimpleNamespace(
+        id=uuid4(),
+        is_active=True,
+        suspended_until=None,
+    )
     host = SimpleNamespace(
         id=uuid4(), user_id=host_user.id, is_active=True,
         audio_enabled=True, video_enabled=False,
@@ -134,14 +143,57 @@ def test_participant_token_endpoint_returns_configured_livekit_url(
 
 def test_token_participant_resolution_uses_caller_identity_and_stored_room():
     caller_id = uuid4()
-    call = SimpleNamespace(id=uuid4(), caller_id=caller_id, host_id=uuid4(), status="accepted", call_type="audio", room_name="talkbee_existing", termination_requested_at=None, caller_reconnect_deadline=None, host_reconnect_deadline=None)
-    user = SimpleNamespace(id=caller_id, name="Caller")
+
+    call = SimpleNamespace(
+        id=uuid4(),
+        caller_id=caller_id,
+        host_id=uuid4(),
+        status="accepted",
+        call_type="audio",
+        room_name="talkbee_existing",
+        termination_requested_at=None,
+        caller_reconnect_deadline=None,
+        host_reconnect_deadline=None,
+    )
+
+    user = SimpleNamespace(
+        id=caller_id,
+        name="Caller",
+        is_active=True,
+        suspended_until=None,
+    )
+
+    host_user = SimpleNamespace(
+        id=uuid4(),
+        name="Host",
+        is_active=True,
+        suspended_until=None,
+    )
+
+    host = SimpleNamespace(
+        id=call.host_id,
+        user_id=host_user.id,
+        is_active=True,
+    )
+
     class DB:
         def scalar(self, _query):
             return call
-        def get(self, model, _key):
-            return call
+
+        def get(self, model, key, **kwargs):
+            if model.__name__ == "Host":
+                return host if key == host.id else None
+
+            if model.__name__ == "User":
+                return {
+                    user.id: user,
+                    host_user.id: host_user,
+                }.get(key)
+
+            return None
+
     result = _participant_for_call(DB(), call.id, user)
+
     assert result["role"] == "caller"
     assert result["identity"] == caller_id
     assert result["room_name"] == "talkbee_existing"
@@ -150,19 +202,59 @@ def test_token_participant_resolution_uses_caller_identity_and_stored_room():
 def test_token_participant_resolution_checks_host_ownership():
     host_user_id = uuid4()
     host_id = uuid4()
-    call = SimpleNamespace(id=uuid4(), caller_id=uuid4(), host_id=host_id, status="accepted", call_type="video", room_name="talkbee_video", termination_requested_at=None, caller_reconnect_deadline=None, host_reconnect_deadline=None)
-    host = SimpleNamespace(user_id=host_user_id)
-    user = SimpleNamespace(id=host_user_id, name="Host")
+
+    call = SimpleNamespace(
+        id=uuid4(),
+        caller_id=uuid4(),
+        host_id=host_id,
+        status="accepted",
+        call_type="video",
+        room_name="talkbee_video",
+        termination_requested_at=None,
+        caller_reconnect_deadline=None,
+        host_reconnect_deadline=None,
+    )
+
+    host = SimpleNamespace(
+        id=host_id,
+        user_id=host_user_id,
+        is_active=True,
+    )
+
+    user = SimpleNamespace(
+        id=host_user_id,
+        name="Host",
+        is_active=True,
+        suspended_until=None,
+    )
+
+    caller = SimpleNamespace(
+        id=call.caller_id,
+        name="Caller",
+        is_active=True,
+        suspended_until=None,
+    )
+
     class DB:
         def scalar(self, _query):
             return call
-        def get(self, model, _key):
-            return call if model.__name__ == "Call" else host
+
+        def get(self, model, key, **kwargs):
+            if model.__name__ == "Host":
+                return host if key == host.id else None
+
+            if model.__name__ == "User":
+                return {
+                    user.id: user,
+                    caller.id: caller,
+                }.get(key)
+
+            return None
+
     result = _participant_for_call(DB(), call.id, user)
+
     assert result["role"] == "host"
     assert result["identity"] == host_user_id
-
-
 @pytest.mark.parametrize("status", ["initiated", "ringing", "rejected", "cancelled", "failed", "ended"])
 def test_token_participant_resolution_rejects_unaccepted_call(status):
     caller_id = uuid4()

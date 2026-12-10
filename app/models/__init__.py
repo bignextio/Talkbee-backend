@@ -14,6 +14,11 @@ from app.models.referral import ReferralCode, Referral, ReferralReward
 from app.models.user import User
 from app.models.user_profile import UserProfile
 from app.models.host import Host
+from app.models.user_report import UserReport, ReportReason, ReportStatus
+from app.models.report_moderation_action import (
+    ModerationAction,
+    ReportModerationAction,
+)
 
 __all__ = [
     "ReferralCode", "Referral", "ReferralReward",
@@ -32,4 +37,9 @@ __all__ = [
     "User",
     "UserProfile",
     "Host",
+    "UserReport",
+    "ReportReason",
+    "ReportStatus",
+    "ModerationAction",
+    "ReportModerationAction",
 ]

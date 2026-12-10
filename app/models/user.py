@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, String, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, String, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
@@ -20,6 +20,12 @@ class User(Base):
     """A TalkBee user linked to a Google account."""
 
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('user', 'admin')",
+            name="ck_users_valid_role",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -60,6 +66,20 @@ class User(Base):
         nullable=False,
         default=True,
         server_default="true",
+    )
+
+    # BIGNEXT-35: Administrator authorization
+    role: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default="user",
+        server_default="user",
+    )
+
+    # BIGNEXT-35: Temporary account suspension
+    suspended_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     # BIGNEXT-40: Multi-language support
