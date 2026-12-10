@@ -6,6 +6,7 @@ from app.core.exceptions import LocalizedHTTPException
 
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from app.api.routes.warnings import router as warnings_router
 from fastapi import Depends, FastAPI
 from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
@@ -24,7 +25,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import engine
 
 from app.api.routes.auth import router as auth_router
-from app.api.routes.admin import router as admin_router
+from app.api.routes.reports import router as reports_router
+from app.api.routes.admin_reports import router as admin_reports_router
 from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
 from app.api.routes.support_tickets import router as support_tickets_router
@@ -106,6 +108,12 @@ app = FastAPI(
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
+        {"name": "Reports","description": "User and host report submissions and personal report history."},
+        {"name": "Admin Reports", "description": "Administrator report investigation, moderation and audit history."},
+        {
+       "name": "Warnings",
+        "description": "Retrieve warnings issued to the authenticated account.",
+},
     ],
     docs_url=None,
     redoc_url=None,
@@ -211,8 +219,11 @@ app.include_router(calls_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_router)
 app.include_router(referrals_router)
+app.include_router(reports_router)
+app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
+app.include_router(warnings_router)
 
 
 # Custom Swagger UI

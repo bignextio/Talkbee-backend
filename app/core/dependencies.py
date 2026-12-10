@@ -4,6 +4,7 @@ from fastapi import Depends, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.account_status import is_account_suspended
 from app.core.database import get_db
 from app.core.exceptions import LocalizedHTTPException
 from app.core.security import decode_access_token
@@ -66,10 +67,18 @@ def get_current_user(
 
     if user is None:
         raise unauthorized
+
     if not user.is_active:
         raise LocalizedHTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             message_key="auth.account_inactive",
+        )
+
+    # BIGNEXT-35: Temporary account suspension enforcement
+    if is_account_suspended(user):
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            message_key="auth.account_suspended",
         )
 
     return user
@@ -95,4 +104,32 @@ def get_authenticated_user(
     except jwt.InvalidTokenError:
         raise unauthorized
 
-    return db.get(User, user_id)
+    user = db.get(User, user_id)
+
+    # BIGNEXT-35: Temporary account suspension enforcement
+    if (
+        user is not None
+        and user.is_active
+        and is_account_suspended(user)
+    ):
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            message_key="auth.account_suspended",
+        )
+
+    return user
+
+
+def get_current_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Require an active, non-suspended administrator."""
+
+    # BIGNEXT-35: Administrator authorization
+    if current_user.role != "admin":
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            message_key="auth.admin_required",
+        )
+
+    return current_user

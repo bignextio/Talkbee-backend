@@ -723,6 +723,8 @@ def test_successful_connection_preserves_event_structure(
             },
         }
 
+        _graceful_disconnect(websocket, env)
+
     env.presence.consume_websocket_ticket.assert_awaited_once_with(
         TICKET
     )
