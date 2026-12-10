@@ -7,12 +7,16 @@ from app.core.exceptions import LocalizedHTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes.warnings import router as warnings_router
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import (
     get_swagger_ui_html,
     get_swagger_ui_oauth2_redirect_html,
+)
+from app.core.swagger import (
+    get_section_tag,
+    get_section_openapi,
 )
 from app.core.exception_handlers import (
     localized_http_exception_handler,
@@ -227,14 +231,36 @@ app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
 
 
+# OAuth2 Redirect
+@app.get(
+    "/docs/oauth2-redirect",
+    include_in_schema=False,
+)
+async def swagger_oauth2_redirect():
+    return get_swagger_ui_oauth2_redirect_html()
+
+
 # Custom Swagger UI
 @app.get("/docs", include_in_schema=False, response_class=HTMLResponse)
-async def custom_swagger_ui():
+@app.get("/docs/{section}", include_in_schema=False, response_class=HTMLResponse)
+async def custom_swagger_ui(
+    request: Request,
+    section: str | None = None,
+):
+    root_path = request.scope.get("root_path", "").rstrip("/")
+
+    if section is not None:
+        tag = get_section_tag(section)
+        openapi_url = f"{root_path}/openapi/{section}.json"
+        title = f"{app.title} - {tag}"
+    else:
+        openapi_url = f"{root_path}{app.openapi_url}"
+        title = f"{app.title} - API Documentation"
 
     swagger_response = get_swagger_ui_html(
-        openapi_url=app.openapi_url,
-        title=f"{app.title} - API Documentation",
-        oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
+        openapi_url=openapi_url,
+        title=title,
+        oauth2_redirect_url=f"{root_path}/docs/oauth2-redirect",
         swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
         swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
         swagger_ui_parameters={
@@ -464,13 +490,12 @@ async def custom_swagger_ui():
     )
 
 
-# OAuth2 Redirect
-@app.get(
-    "/docs/oauth2-redirect",
-    include_in_schema=False,
-)
-async def swagger_oauth2_redirect():
-    return get_swagger_ui_oauth2_redirect_html()
+# Section-specific OpenAPI schemas
+@app.get("/openapi/{section}.json", include_in_schema=False)
+async def section_openapi(section: str):
+    return JSONResponse(
+        content=get_section_openapi(app, section)
+    )
 
 
 # Root Endpoint
