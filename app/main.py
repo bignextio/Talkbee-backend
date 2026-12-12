@@ -30,6 +30,7 @@ from app.api.routes.admin_reports import router as admin_reports_router
 from app.api.routes.admin import router as admin_router
 from app.api.routes.host_presence import router as host_presence_router
 from app.api.routes.profile import router as profile_router
+from app.api.routes.languages import router as languages_router
 from app.api.routes.support_tickets import router as support_tickets_router
 from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
@@ -98,6 +99,7 @@ app = FastAPI(
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
         {"name": "Admin", "description": "Admin authentication, account management, permission protected operations, and audit logs."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
+        {"name": "Languages", "description": "Selectable languages and the authenticated user's multi-language selection."},
         {"name": "Support", "description": "Create and list support tickets belonging to the authenticated user."},
         {"name": "Hosts", "description": "Create and manage host profiles, discover active hosts, and view public host details."},
         {"name": "Host Presence", "description": "Host online presence, accepting-calls preference, and single-use WebSocket tickets."},
@@ -203,7 +205,7 @@ app.add_middleware(
     ],
     allow_credentials=True,
     #allow_methods=["GET", "POST", "OPTIONS"],
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
     expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
@@ -214,6 +216,7 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(host_presence_router)
 app.include_router(profile_router)
+app.include_router(languages_router)
 app.include_router(support_tickets_router)
 app.include_router(hosts_router)
 app.include_router(calls_router)

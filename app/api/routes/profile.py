@@ -63,6 +63,7 @@ def get_profile(
             "profile_picture": current_user.profile_picture,
             "is_active": current_user.is_active,
             "created_at": current_user.created_at,
+            "languages": list(current_user.languages or []),
         },
     )
 

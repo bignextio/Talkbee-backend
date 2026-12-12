@@ -5,8 +5,8 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, String, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.core.database import Base
@@ -92,6 +92,14 @@ class User(Base):
         nullable=False,
         default="en",
         server_default="en",
+    )
+
+    # Languages the user speaks (multi-select), distinct from preferred_language.
+    languages: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'"),
     )
 
     created_at: Mapped[datetime] = mapped_column(
