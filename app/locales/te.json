@@ -195,5 +195,5 @@
     "languages.retrieved_success": "మీ భాషలు విజయవంతంగా పొందబడ్డాయి",
     "languages.updated_success": "మీ భాషలు విజయవంతంగా నవీకరించబడ్డాయి",
     "languages.selection_required": "కనీసం ఒక భాషను ఎంచుకోండి",
-    "languages.unsupported": "ఎంచుకున్న ఒకటి లేదా అంతకంటే ఎక్కువ భాషలకు మద్దతు లేదు. en, ml, kn, hi, ta లేదా te ఉపయోగించండి."
+    "languages.unsupported": "ఎంచుకున్న ఒకటి లేదా అంతకంటే ఎక్కువ భాషలకు మద్దతు లేదు."
 }
