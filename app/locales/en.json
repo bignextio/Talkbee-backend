@@ -190,5 +190,10 @@
     "reports.suspension_cannot_be_shortened": "An existing suspension period cannot be shortened",
     "notification.moderation_warning": "You have received a warning for violating Emotalker community guidelines.",
     "warnings.list_success": "Warnings retrieved successfully",
-    "warnings.retrieve_failed": "Unable to retrieve account warnings. Please try again later."
+    "warnings.retrieve_failed": "Unable to retrieve account warnings. Please try again later.",
+    "languages.list_success": "Languages retrieved successfully",
+    "languages.retrieved_success": "Your languages retrieved successfully",
+    "languages.updated_success": "Your languages updated successfully",
+    "languages.selection_required": "Select at least one language",
+    "languages.unsupported": "One or more selected languages are not supported. Use en, ml, kn, hi, ta, or te."
 }

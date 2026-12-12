@@ -190,5 +190,10 @@
     "reports.suspension_cannot_be_shortened": "मौजूदा निलंबन अवधि को कम नहीं किया जा सकता",
     "notification.moderation_warning": "Emotalker के सामुदायिक दिशानिर्देशों का उल्लंघन करने के लिए आपको चेतावनी दी गई है।",
     "warnings.list_success": "चेतावनियाँ सफलतापूर्वक प्राप्त हुईं",
-    "warnings.retrieve_failed": "खाते की चेतावनियाँ प्राप्त नहीं हो सकीं। कृपया बाद में पुनः प्रयास करें।"
+    "warnings.retrieve_failed": "खाते की चेतावनियाँ प्राप्त नहीं हो सकीं। कृपया बाद में पुनः प्रयास करें।",
+    "languages.list_success": "भाषाएँ सफलतापूर्वक प्राप्त की गईं",
+    "languages.retrieved_success": "आपकी भाषाएँ सफलतापूर्वक प्राप्त की गईं",
+    "languages.updated_success": "आपकी भाषाएँ सफलतापूर्वक अपडेट की गईं",
+    "languages.selection_required": "कम से कम एक भाषा चुनें",
+    "languages.unsupported": "चुनी गई एक या अधिक भाषाएँ समर्थित नहीं हैं। en, ml, kn, hi, ta या te का उपयोग करें।"
 }

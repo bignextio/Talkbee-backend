@@ -209,6 +209,7 @@ def test_profile_response_localization(
         is_active=scenario != "inactive_user",
         suspended_until=None,
         created_at=datetime.now(timezone.utc),
+        languages=[],
     )
 
     monkeypatch.setattr(
