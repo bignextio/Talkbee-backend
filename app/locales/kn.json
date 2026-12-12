@@ -190,5 +190,10 @@
     "reports.suspension_cannot_be_shortened": "ಅಸ್ತಿತ್ವದಲ್ಲಿರುವ ಅಮಾನತು ಅವಧಿಯನ್ನು ಕಡಿಮೆ ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ",
     "notification.moderation_warning": "Emotalker ಸಮುದಾಯ ಮಾರ್ಗಸೂಚಿಗಳನ್ನು ಉಲ್ಲಂಘಿಸಿದ್ದಕ್ಕಾಗಿ ನಿಮಗೆ ಎಚ್ಚರಿಕೆ ನೀಡಲಾಗಿದೆ.",
     "warnings.list_success": "ಎಚ್ಚರಿಕೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ",
-    "warnings.retrieve_failed": "ಖಾತೆಯ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+    "warnings.retrieve_failed": "ಖಾತೆಯ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "languages.list_success": "ಭಾಷೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ",
+    "languages.retrieved_success": "ನಿಮ್ಮ ಭಾಷೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಪಡೆಯಲಾಗಿದೆ",
+    "languages.updated_success": "ನಿಮ್ಮ ಭಾಷೆಗಳನ್ನು ಯಶಸ್ವಿಯಾಗಿ ನವೀಕರಿಸಲಾಗಿದೆ",
+    "languages.selection_required": "ಕನಿಷ್ಠ ಒಂದು ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ",
+    "languages.unsupported": "ಆಯ್ಕೆ ಮಾಡಿದ ಒಂದು ಅಥವಾ ಹೆಚ್ಚಿನ ಭಾಷೆಗಳು ಬೆಂಬಲಿತವಾಗಿಲ್ಲ."
 }

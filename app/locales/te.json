@@ -190,5 +190,10 @@
     "reports.suspension_cannot_be_shortened": "ప్రస్తుత సస్పెన్షన్ వ్యవధిని తగ్గించడం సాధ్యం కాదు",
     "notification.moderation_warning": "Emotalker కమ్యూనిటీ మార్గదర్శకాలను ఉల్లంఘించినందుకు మీకు హెచ్చరిక జారీ చేయబడింది.",
     "warnings.list_success": "హెచ్చరికలు విజయవంతంగా పొందబడ్డాయి",
-    "warnings.retrieve_failed": "ఖాతా హెచ్చరికలను పొందలేకపోయాము. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి."
+    "warnings.retrieve_failed": "ఖాతా హెచ్చరికలను పొందలేకపోయాము. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
+    "languages.list_success": "భాషలు విజయవంతంగా పొందబడ్డాయి",
+    "languages.retrieved_success": "మీ భాషలు విజయవంతంగా పొందబడ్డాయి",
+    "languages.updated_success": "మీ భాషలు విజయవంతంగా నవీకరించబడ్డాయి",
+    "languages.selection_required": "కనీసం ఒక భాషను ఎంచుకోండి",
+    "languages.unsupported": "ఎంచుకున్న ఒకటి లేదా అంతకంటే ఎక్కువ భాషలకు మద్దతు లేదు."
 }

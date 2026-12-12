@@ -76,7 +76,7 @@ def test_regular_user_with_wallet_and_sensitive_field_exclusion(account_api):
     assert body["message"] == "User profile retrieved successfully"
     data = body["data"]
     assert set(data) == {"id", "google_id", "email", "name", "profile_picture", "is_active",
-                         "created_at", "preferred_language", "wallet", "host"}
+                         "created_at", "preferred_language", "languages", "wallet", "host"}
     assert data["id"] == str(user.id) and data["google_id"] == user.google_id
     assert data["email"] == user.email and data["created_at"]
     assert data["wallet"] == {"id": str(wallet.id), "coin_balance": 1234, "is_active": True}

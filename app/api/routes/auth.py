@@ -121,6 +121,7 @@ def get_my_profile(
             "is_active": current_user.is_active,
             "created_at": current_user.created_at,
             "preferred_language": current_user.preferred_language,
+            "languages": list(current_user.languages or []),
             "wallet": {"id": wallet.id, "coin_balance": wallet.balance_coins,
                        "is_active": True} if wallet is not None else None,
             "host": AccountHost.model_validate(host) if host is not None else None,
