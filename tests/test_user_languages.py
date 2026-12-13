@@ -10,10 +10,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.core import security
 from app.core.database import Base, get_db
-from app.core.languages import LANGUAGE_CATALOG
+from app.core.languages import DEFAULT_LANGUAGES, seed_languages
 from app.core.localization import translate
 from app.main import app
-from app.models import Call, Host, User
+from app.models import Call, Host, Language, User
 from app.models.host_rating import HostRating
 from app.models.wallet import Wallet
 
@@ -30,11 +30,12 @@ def languages_api(monkeypatch, request):
             pytest.fail("A disposable PostgreSQL database ending in _test is required")
     else:
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-        Base.metadata.create_all(engine, tables=[User.__table__, Wallet.__table__, Host.__table__,
-                                                Call.__table__, HostRating.__table__])
+        Base.metadata.create_all(engine, tables=[User.__table__, Language.__table__, Wallet.__table__,
+                                                Host.__table__, Call.__table__, HostRating.__table__])
     with engine.connect() as connection, connection.begin() as transaction, Session(
         bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint",
     ) as db:
+        seed_languages(db)  # no-op on a migrated PostgreSQL database
         user = User(id=uuid4(), email=f"languages-{uuid4().hex}@example.test", is_active=True)
         db.add(user)
         db.commit()
@@ -59,12 +60,41 @@ def saved_languages(db, user):
     return db.execute(select(User.languages).where(User.id == user.id)).scalar_one()
 
 
-def test_catalog_is_public():
-    response = TestClient(app).get("/api/v1/languages", headers={"Accept-Language": "ml"})
+def test_catalog_is_public_and_comes_from_the_table(languages_api):
+    client, db, _ = languages_api
+    response = client.get("/api/v1/languages", headers={"Accept-Language": "ml"})
     assert response.status_code == 200
     body = response.json()
     assert body["message"] == translate("languages.list_success", "ml")
-    assert [item["code"] for item in body["data"]] == [item["code"] for item in LANGUAGE_CATALOG]
+    assert [item["code"] for item in body["data"]] == [row["code"] for row in DEFAULT_LANGUAGES]
+    assert body["data"][1] == {"code": "ml", "name": "Malayalam", "native_name": "മലയാളം"}
+
+
+def test_inactive_language_is_hidden_and_rejected(languages_api):
+    client, db, user = languages_api
+    db.get(Language, "te").is_active = False
+    db.commit()
+    codes = [item["code"] for item in client.get("/api/v1/languages").json()["data"]]
+    assert "te" not in codes
+    response = client.put("/api/v1/users/me/languages", headers=auth(user), json={"languages": ["te"]})
+    assert response.status_code == 422
+    assert response.json()["detail"] == translate("languages.unsupported", "en")
+
+
+def test_seed_is_idempotent(languages_api):
+    _, db, _ = languages_api
+    assert seed_languages(db) == 0
+    assert db.query(Language).count() >= len(DEFAULT_LANGUAGES)
+
+
+def test_migration_seeds_the_default_languages():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[1] / "migrations/versions/20261212_0002_create_languages_table.py"
+    spec = importlib.util.spec_from_file_location("languages_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert migration.SEED_LANGUAGES == list(DEFAULT_LANGUAGES)
 
 
 def test_new_user_has_no_selection(languages_api):
