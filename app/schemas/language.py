@@ -26,8 +26,7 @@ class UpdateUserLanguagesRequest(BaseModel):
         max_length=20,
         description=(
             "Complete list of language codes the user speaks; replaces the current "
-            "selection. At least one is required; each must be an active code from "
-            "GET /api/v1/languages. "
+            "selection. At least one is required. Supported: en, ml, kn, hi, ta, te. "
             "Codes are case-insensitive and duplicates are ignored."
         ),
     )

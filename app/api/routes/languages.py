@@ -10,8 +10,8 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.exceptions import LocalizedHTTPException
 from app.core.languages import (
-    active_language_codes,
-    list_active_languages,
+    LANGUAGE_CATALOG,
+    SELECTABLE_LANGUAGE_CODES,
     normalize_language_codes,
 )
 from app.core.localization import get_request_language, translate
@@ -40,21 +40,12 @@ def _languages_response(user: User, message: str) -> UserLanguagesResponse:
     "/languages",
     response_model=LanguageListResponse,
     summary="List Selectable Languages",
-    description=(
-        "Returns the active languages from the `languages` table, in display order. "
-        "No authentication required."
-    ),
+    description="Returns every language a user can select. No authentication required.",
 )
-def list_languages(
-    db: Session = Depends(get_db),
-    language: str = Depends(get_request_language),
-) -> LanguageListResponse:
+def list_languages(language: str = Depends(get_request_language)) -> LanguageListResponse:
     return LanguageListResponse(
         message=translate("languages.list_success", language),
-        data=[
-            {"code": row.code, "name": row.name, "native_name": row.native_name}
-            for row in list_active_languages(db)
-        ],
+        data=list(LANGUAGE_CATALOG),
     )
 
 
@@ -104,7 +95,7 @@ def update_my_languages(
             message_key="languages.selection_required",
         )
 
-    if active_language_codes(db, codes) != set(codes):
+    if any(code not in SELECTABLE_LANGUAGE_CODES for code in codes):
         raise LocalizedHTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             message_key="languages.unsupported",
