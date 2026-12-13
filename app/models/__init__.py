@@ -1,4 +1,5 @@
 from app.models.user import User
+from app.models.language import Language
 from app.models.host import Host
 from app.models.admin_user import AdminUser
 from app.models.admin_auth import AdminRefreshToken
@@ -27,6 +28,7 @@ from app.models.report_moderation_action import (
 __all__ = [
     "ReferralCode", "Referral", "ReferralReward",
     "User",
+    "Language",
     "Host",
     "AdminUser", "AdminRefreshToken", "AdminAuditLog",
     "HostRating",

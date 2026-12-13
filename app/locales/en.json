@@ -195,5 +195,5 @@
     "languages.retrieved_success": "Your languages retrieved successfully",
     "languages.updated_success": "Your languages updated successfully",
     "languages.selection_required": "Select at least one language",
-    "languages.unsupported": "One or more selected languages are not supported. Use en, ml, kn, hi, ta, or te."
+    "languages.unsupported": "One or more selected languages are not supported."
 }
