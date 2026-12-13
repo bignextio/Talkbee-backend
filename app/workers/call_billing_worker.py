@@ -1,7 +1,7 @@
 """Recoverable interval billing worker; run with ``python -m app.workers.call_billing_worker``."""
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select, tuple_
@@ -10,9 +10,13 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.call import Call
 from app.services.billing_service import process_next_billing_interval
+from app.services.call_connection_service import apply_room_snapshot
 from app.services.call_termination_service import enqueue_call_cleanup
 
 logger = logging.getLogger(__name__)
+
+# How far back to look for accepted calls whose join webhooks never arrived.
+CONNECTION_FALLBACK_WINDOW = timedelta(hours=8)
 
 
 def _candidate_calls(
@@ -52,7 +56,50 @@ def _ensure_cleanup_event(call_id):
             db.commit()
 
 
-async def _run_cycle() -> None:
+def _unconnected_calls(now: datetime) -> list[tuple[UUID, str]]:
+    """Accepted calls that billing can't start because ``connected_at`` is unset."""
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(Call.id, Call.room_name)
+            .where(
+                Call.status == "accepted",
+                Call.connected_at.is_(None),
+                Call.termination_requested_at.is_(None),
+                Call.created_at >= now - CONNECTION_FALLBACK_WINDOW,
+            )
+            .order_by(Call.created_at, Call.id)
+            .limit(200)
+        ).all()
+        return [(row.id, row.room_name) for row in rows]
+
+
+def _apply_snapshot(call_id, snapshot):
+    with SessionLocal() as db:
+        return apply_room_snapshot(db, call_id, snapshot, datetime.now(timezone.utc))
+
+
+async def _observe_connections(livekit) -> None:
+    """Start billing for calls whose LiveKit join webhooks were lost.
+
+    Asks LiveKit who is in each room; when both the caller and host are
+    there, ``connected_at`` is set and the scan below bills from that time.
+    """
+    if livekit is None:
+        return
+    for call_id, room_name in await asyncio.to_thread(_unconnected_calls, datetime.now(timezone.utc)):
+        try:
+            snapshot = await livekit.room_snapshot(room_name)
+            if snapshot is not None and await asyncio.to_thread(_apply_snapshot, call_id, snapshot):
+                logger.warning(
+                    "Call %s connected from LiveKit room state; its join webhooks were not received",
+                    call_id,
+                )
+        except Exception as exc:
+            logger.warning("Connection check for call %s deferred (%s)", call_id, type(exc).__name__)
+
+
+async def _run_cycle(livekit=None) -> None:
+    await _observe_connections(livekit)
     cutoff = datetime.now(timezone.utc)
     cursor = None
     while True:
@@ -74,10 +121,21 @@ async def _run_cycle() -> None:
         cursor = calls[-1]
 
 
+def _livekit_or_none():
+    try:
+        from app.services.livekit_service import LiveKitService
+
+        return LiveKitService()
+    except Exception as exc:
+        logger.error("LiveKit room checks disabled (%s); billing relies on webhooks only", type(exc).__name__)
+        return None
+
+
 async def run() -> None:
+    livekit = _livekit_or_none()
     while True:
         try:
-            await _run_cycle()
+            await _run_cycle(livekit)
         except Exception as exc:
             logger.error("Billing worker scan failed (%s)", type(exc).__name__)
         await asyncio.sleep(settings.CALL_BILLING_POLL_SECONDS)
