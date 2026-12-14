@@ -191,6 +191,37 @@ class LiveKitService:
         room = await self._find_room(room_name)
         return self._room_dict(room) if room is not None else None
 
+    async def room_snapshot(self, room_name: str) -> dict[str, Any] | None:
+        """Return the room's SID, creation time and current participants.
+
+        ``None`` when the room does not exist. Used when lifecycle webhooks
+        were not delivered, so billing can still learn that a call connected.
+        """
+        room_name = self._validate_room_name(room_name)
+        room = await self._find_room(room_name)
+        if room is None:
+            return None
+        response = await self._client.room.list_participants(
+            api.ListParticipantsRequest(room=room_name)
+        )
+        created_ms = getattr(room, "creation_time_ms", 0) or getattr(room, "creation_time", 0) * 1000
+        return {
+            "sid": room.sid,
+            "created_ms": int(created_ms),
+            "participants": [
+                {
+                    "identity": participant.identity,
+                    "sid": participant.sid,
+                    "joined_ms": int(
+                        getattr(participant, "joined_at_ms", 0)
+                        or getattr(participant, "joined_at", 0) * 1000
+                    ),
+                    "state": int(participant.state),
+                }
+                for participant in response.participants
+            ],
+        }
+
     async def delete_room(self, room_name: str) -> bool:
         """Delete a room; return ``False`` when it was already absent."""
         room_name = self._validate_room_name(room_name)
