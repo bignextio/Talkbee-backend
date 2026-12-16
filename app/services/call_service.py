@@ -48,6 +48,18 @@ def _prepare_call(
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
 
+        if getattr(caller, "blocked_at", None) is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="This account is blocked.",
+            )
+
+        if getattr(caller, "deleted_at", None) is not None:
+            raise LocalizedHTTPException(
+                403,
+                "auth.account_inactive",
+            )
+
         if not caller.is_active:
             raise LocalizedHTTPException(
                 401,
@@ -79,7 +91,12 @@ def _prepare_call(
                 "call.self_call_not_allowed",
             )
 
-        if not host_user or not host_user.is_active:
+        if (
+            not host_user
+            or not host_user.is_active
+            or getattr(host_user, "blocked_at", None) is not None
+            or getattr(host_user, "deleted_at", None) is not None
+        ):
             raise LocalizedHTTPException(
                 400,
                 "call.host_inactive",
@@ -91,7 +108,6 @@ def _prepare_call(
                 409,
                 "call.host_unavailable",
             )
-
         if not host.is_active:
             raise LocalizedHTTPException(
                 400,
@@ -225,7 +241,13 @@ def _ring_call(
             populate_existing=True,
         )
 
-        if caller is None or not caller.is_active:
+        if caller is not None and getattr(caller, "blocked_at", None) is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="This account is blocked.",
+            )
+
+        if caller is None or getattr(caller, "deleted_at", None) is not None or not caller.is_active:
             raise LocalizedHTTPException(
                 401,
                 "call.caller_inactive",
@@ -258,6 +280,8 @@ def _ring_call(
         if (
             host_user is None
             or not host_user.is_active
+            or getattr(host_user, "blocked_at", None) is not None
+            or getattr(host_user, "deleted_at", None) is not None
             or is_account_suspended(host_user)
         ):
             raise LocalizedHTTPException(

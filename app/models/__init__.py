@@ -16,9 +16,7 @@ from app.models.support_ticket import SupportTicket, SupportTicketSubject
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
 from app.models.referral import ReferralCode, Referral, ReferralReward
-from app.models.user import User
 from app.models.user_profile import UserProfile
-from app.models.host import Host
 from app.models.user_report import UserReport, ReportReason, ReportStatus
 from app.models.report_moderation_action import (
     ModerationAction,
@@ -42,9 +40,7 @@ __all__ = [
     "LiveKitWebhookEvent",
     "SupportTicket",
     "SupportTicketSubject",
-    "User",
     "UserProfile",
-    "Host",
     "UserReport",
     "ReportReason",
     "ReportStatus",

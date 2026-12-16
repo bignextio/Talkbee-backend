@@ -96,7 +96,7 @@ def test_unauthorized_localization(
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
+        "decode_access_token_state",
         decoder,
     )
 
@@ -141,8 +141,8 @@ def test_current_user_account_localization(
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
-        Mock(return_value=user_id),
+        "decode_access_token_state",
+        Mock(return_value=(user_id, 0)),
     )
 
     if scenario == "missing_user":
@@ -214,8 +214,8 @@ def test_profile_response_localization(
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
-        Mock(return_value=user_id),
+        "decode_access_token_state",
+        Mock(return_value=(user_id, 0)),
     )
 
     db.get.return_value = (

@@ -1,4 +1,5 @@
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 import jwt
@@ -282,6 +283,10 @@ def refresh_access_token(
 
     if user is None or not user.is_active:
         raise unauthorized
+    if getattr(user, "deleted_at", None) is not None:
+        raise HTTPException(status_code=403, detail="This account has been deleted.")
+    if getattr(user, "blocked_at", None) is not None:
+        raise HTTPException(status_code=403, detail="This account is blocked.")
 
     # BIGNEXT-35: Prevent suspended accounts from refreshing tokens
     if is_account_suspended(user):
@@ -303,8 +308,11 @@ def refresh_access_token(
             user_id,
         )
 
-        new_access_token = create_access_token(
-            user_id
+        token_version = getattr(user, "token_version", 0) or 0
+        new_access_token = (
+            create_access_token(user_id)
+            if token_version == 0
+            else create_access_token(user_id, token_version=token_version)
         )
 
         db.commit()
@@ -567,6 +575,11 @@ def google_login(
             google_user,
         )
 
+        if getattr(user, "deleted_at", None) is not None:
+            raise HTTPException(status_code=403, detail="This account has been deleted.")
+        if getattr(user, "blocked_at", None) is not None:
+            raise HTTPException(status_code=403, detail="This account is blocked.")
+
         if request.referral_code is not None:
             if not is_new_user:
                 raise LocalizedHTTPException(
@@ -580,8 +593,12 @@ def google_login(
                 request.referral_code,
             )
 
-        access_token = create_access_token(
-            user.id
+        user.last_login_at = datetime.now(timezone.utc)
+        token_version = getattr(user, "token_version", 0) or 0
+        access_token = (
+            create_access_token(user.id)
+            if token_version == 0
+            else create_access_token(user.id, token_version=token_version)
         )
 
         refresh_token = register_refresh_token(

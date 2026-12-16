@@ -53,7 +53,11 @@ def test_all_rest_operations_have_complete_openapi_documentation():
 
         success_codes = [code for code in ("200", "201") if code in operation["responses"]]
         for code in success_codes:
-            response_content = operation["responses"][code].get("content", {}).get("application/json", {})
+            response_contents = operation["responses"][code].get("content", {})
+            response_content = response_contents.get("application/json")
+            if response_content is None:
+                # CSV and other non-JSON success responses document their own media type.
+                response_content = next(iter(response_contents.values()), {})
             response_schema = response_content.get("schema", {})
             assert response_schema, (method, path, code)
             ref = response_schema.get("$ref")

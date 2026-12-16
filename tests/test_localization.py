@@ -1,6 +1,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from datetime import datetime, timezone
 
 from app.main import app
 from app.core.localization import detect_language, translate
@@ -126,12 +127,14 @@ def test_refresh_token_localization(language):
 @pytest.fixture
 def language_api():
     db = MagicMock()
+    db.scalar.return_value = None
 
     user = User(
         id=uuid4(),
         email="language-test@example.com",
         is_active=True,
         preferred_language="en",
+        created_at=datetime.now(timezone.utc),
     )
 
     db.get.return_value = user
