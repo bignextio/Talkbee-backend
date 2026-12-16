@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     # Proxies whose X-Forwarded-For is trusted for the per-IP limits,
     # as IPs or CIDRs. Empty: the connecting address is used.
     ACCOUNT_DELETION_TRUSTED_PROXIES: str = ""
+    # Allow a plaintext redis:// URL on a private network (e.g. Coolify's internal Redis).
+    ACCOUNT_DELETION_ALLOW_PLAINTEXT_REDIS: bool = False
 
     # SMTP email configuration.
     SMTP_ENABLED: bool = False

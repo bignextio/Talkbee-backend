@@ -1,6 +1,8 @@
 
 '''Dependencies for account deletion email verification.'''
 
+import logging
+
 from collections.abc import Generator
 from urllib.parse import urlsplit, parse_qsl
 
@@ -20,6 +22,9 @@ from app.services.account_deletion_otp_service import (
     DeletionOTPConfigurationError,
     load_otp_secret,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def get_account_deletion_otp_service() -> Generator[
@@ -65,10 +70,9 @@ def get_account_deletion_otp_service() -> Generator[
             options["ssl_cert_reqs"] = "required"
             options["ssl_check_hostname"] = True
 
-        elif parsed.hostname not in (
-            "localhost",
-            "127.0.0.1",
-            "::1",
+        elif (
+            parsed.hostname not in ("localhost", "127.0.0.1", "::1")
+            and not settings.ACCOUNT_DELETION_ALLOW_PLAINTEXT_REDIS
         ):
             raise DeletionOTPConfigurationError(
                 "Remote OTP storage requires TLS."
@@ -82,7 +86,13 @@ def get_account_deletion_otp_service() -> Generator[
             email_service=EmailService(),
         )
 
-    except Exception:
+    except Exception as exc:
+        # Configuration messages are fixed strings without secrets.
+        logger.error(
+            "Account deletion OTP service unavailable: %s",
+            str(exc) if isinstance(exc, DeletionOTPConfigurationError)
+            else type(exc).__name__,
+        )
         if client is not None:
             try:
                 client.close()
