@@ -400,6 +400,15 @@ authentication credentials.
 Previously invalidated application credentials must not be
 treated as valid after recovery.
 
+### Personalized offers and languages
+
+Pending and deleted accounts are excluded from scheduled offer selection.
+Manual generation returns `account_unavailable` when offers are enabled,
+and administrator previews return 404. Normal authentication restrictions
+also block access to existing offers and new purchases. Recovery restores
+eligibility subject to the usual expiry, campaign and usage limits. It
+preserves both the spoken language list and the separate preferred language.
+
 ### Call creation and deletion concurrency
 
 Account deletion locks the requesting user before checking active calls.
@@ -447,18 +456,20 @@ outbox_events with a default of zero and a nonnegative constraint.
 Migration sequence verified for this feature:
 
     5f9dace3447a
-        |
-        v
-    43c4246db0d1
-        |
-        v
-    ca348f4f9cdf
+      |-- 43c4246db0d1 -> ca348f4f9cdf ------------------------+
+      |-- 20261212_0001 -> 20261212_0002 -> 20261216_0001 ----+
+                                                              |
+                                                        7d4a0c83e1bf
 
 | Revision | Purpose |
 | --- | --- |
 | 5f9dace3447a | Baseline used for migration verification |
 | 43c4246db0d1 | Account deletion and recovery fields |
 | ca348f4f9cdf | Outbox delivery failure counter |
+| 20261212_0001 | Spoken languages, separate from the email language preference |
+| 20261212_0002 | Language catalog and seed data |
+| 20261216_0001 | Personalized offers and purchase snapshots |
+| 7d4a0c83e1bf | Join the two migration branches without further schema changes |
 
 Before deployment:
 
@@ -473,7 +484,7 @@ Apply migrations through the approved deployment process:
     python -m alembic upgrade head
 
 At the time of feature verification, the expected head was
-ca348f4f9cdf. Recheck the migration graph after integrating other
+7d4a0c83e1bf. Recheck the migration graph after integrating other
 branches.
 
 Never run migration tests against a production database.
@@ -753,9 +764,10 @@ The container applies Alembic migrations before starting:
 1. Call billing worker.
 2. General outbox worker.
 3. Call timeout worker.
-4. Account deletion worker.
-5. Account deletion email worker.
-6. FastAPI application through Uvicorn on port 8000.
+4. Personalized offer worker.
+5. Account deletion worker.
+6. Account deletion email worker.
+7. FastAPI application through Uvicorn on port 8000.
 
 Example image build:
 

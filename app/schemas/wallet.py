@@ -97,6 +97,26 @@ class CoinPurchaseCreate(BaseModel):
         json_schema_extra={"examples": [{"package_id": "55555555-5555-4555-8555-555555555555"}]},
     )
     package_id: UUID = Field(description="Active coin package to purchase. Pricing and coin quantities come from the database.")
+    offer_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Optional personalized offer to apply. Its price and bonus come from the server's offer "
+            "snapshot; the offer must belong to the user, be unexpired and be for `package_id`."
+        ),
+    )
+
+
+class CoinPurchaseOfferData(BaseModel):
+    offer_id: UUID
+    original_price: Decimal = Field(description="Package price before the offer.")
+    final_price: Decimal = Field(description="Price charged for this purchase.")
+    offer_bonus_coins: int = Field(description="Extra coins credited with this purchase.")
+    total_coins: int = Field(description="All coins credited once the payment is verified.")
+    expires_at: datetime
+
+    @field_serializer("original_price", "final_price", when_used="json")
+    def serialize_price(self, value: Decimal) -> float:
+        return float(value)
 
 
 class CoinPurchaseData(BaseModel):
@@ -114,6 +134,9 @@ class CoinPurchaseData(BaseModel):
         default=None, description="Order amount in the currency's minor unit (paise for INR).",
     )
     currency: str | None = None
+    offer: CoinPurchaseOfferData | None = Field(
+        default=None, description="Present when the purchase applies a personalized offer.",
+    )
 
 
 class CoinPurchaseResponse(BaseModel):
@@ -158,6 +181,8 @@ class CoinPurchaseVerifyData(BaseModel):
     payment_status: str = Field(description="`paid` once the coins are credited.")
     coins_credited: int = Field(description="Coins this purchase added to the wallet.")
     balance_coins: int = Field(description="Wallet balance after crediting.")
+    offer_bonus_coins: int = Field(default=0, description="Part of coins_credited that came from an offer.")
+    personalized_offer_id: UUID | None = Field(default=None, description="Offer this purchase converted, if any.")
 
 
 class CoinPurchaseVerifyResponse(BaseModel):

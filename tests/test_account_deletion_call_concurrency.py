@@ -88,9 +88,9 @@ def sessions():
                 text("SHOW transaction_isolation")
             ) == "read committed"
 
-            assert db.scalar(
+            assert db.scalars(
                 text("SELECT version_num FROM alembic_version")
-            ) == "ca348f4f9cdf"
+            ).all() == ["7d4a0c83e1bf"]
 
             # Reject unexpected user records in this disposable database.
             for email in db.scalars(select(User.email)):

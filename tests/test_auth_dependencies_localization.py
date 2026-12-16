@@ -217,6 +217,7 @@ def test_profile_response_localization(
         tokens_invalidated_at=None,
         suspended_until=None,
         created_at=datetime.now(timezone.utc),
+        languages=[],
     )
 
     monkeypatch.setattr(

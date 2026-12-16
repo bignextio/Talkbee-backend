@@ -12,12 +12,13 @@ class ProfileData(BaseModel):
     profile_picture: str | None
     is_active: bool
     created_at: datetime
+    languages: list[str]
 
 
 class ProfileResponse(BaseModel):
     """Standard success envelope for profile retrieval."""
 
-    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "message": "Profile retrieved successfully", "data": {"id": "33333333-3333-4333-8333-333333333333", "email": "user@example.com", "name": "Jordan", "profile_picture": None, "is_active": True, "created_at": "2026-11-18T10:30:00Z"}}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "message": "Profile retrieved successfully", "data": {"id": "33333333-3333-4333-8333-333333333333", "email": "user@example.com", "name": "Jordan", "profile_picture": None, "is_active": True, "created_at": "2026-11-18T10:30:00Z", "languages": ["en", "ml"]}}]})
 
     success: bool = True
     message: str = "Profile retrieved successfully"

@@ -33,6 +33,7 @@ class AccountData(BaseModel):
     is_active: bool
     created_at: datetime
     preferred_language: str
+    languages: list[str]
     wallet: AccountWallet | None
     host: AccountHost | None
 
@@ -45,6 +46,7 @@ class AccountResponse(BaseModel):
             "google_id": "google-subject", "email": "user@example.com",
             "name": "Jordan", "profile_picture": None, "is_active": True,
             "created_at": "2026-12-01T10:30:00Z", "preferred_language": "en",
+            "languages": ["en", "ml"],
             "wallet": {"id": "44444444-4444-4444-8444-444444444444",
                        "coin_balance": 1000, "is_active": True},
             "host": None,

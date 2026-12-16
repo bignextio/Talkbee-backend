@@ -1,4 +1,5 @@
 from app.models.user import User
+from app.models.language import Language
 from app.models.host import Host
 from app.models.admin_user import AdminUser
 from app.models.admin_auth import AdminRefreshToken
@@ -14,6 +15,13 @@ from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.models.support_ticket import SupportTicket, SupportTicketSubject
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.promotional_offer import (
+    OfferRuleConfig,
+    OfferSettings,
+    PersonalizedOfferEvent,
+    PromotionalOffer,
+    UserPersonalizedOffer,
+)
 from app.models.referral import ReferralCode, Referral, ReferralReward
 from app.models.user import User
 from app.models.user_profile import UserProfile
@@ -27,6 +35,7 @@ from app.models.report_moderation_action import (
 __all__ = [
     "ReferralCode", "Referral", "ReferralReward",
     "User",
+    "Language",
     "Host",
     "AdminUser", "AdminRefreshToken", "AdminAuditLog",
     "HostRating",
@@ -34,6 +43,11 @@ __all__ = [
     "CallHistory",
     "Wallet",
     "CoinPackage",
+    "OfferRuleConfig",
+    "OfferSettings",
+    "PersonalizedOfferEvent",
+    "PromotionalOffer",
+    "UserPersonalizedOffer",
     "OutboxEvent",
     "WalletTransaction",
     "HostEarning",
