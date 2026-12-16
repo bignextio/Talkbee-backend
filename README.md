@@ -3,6 +3,8 @@ Backend service for TalkBee
 
 ## API documentation
 
+- [Account Deletion and Recovery API](docs/account-deletion-api.md)
+
 Authenticated dashboard profiles, wallet and host summaries, response changes, and verification are documented in [docs/account-profile-api.md](docs/account-profile-api.md).
 
 Run the FastAPI application and open `/docs` for the REST API reference. WebSocket connection, authentication, and event details are documented in [docs/websocket-api.md](docs/websocket-api.md).
@@ -74,3 +76,26 @@ After restart, a participant can use `GET /api/v1/calls/active`, check call
 details and request a token from `POST /api/v1/calls/{id}/token` while the call
 is accepted. Clients must observe backend status and stop when it becomes
 terminal; Flutter's full LiveKit recovery flow still needs implementation.
+
+## Account deletion deployment
+
+Account deletion supports a 30-day recovery period followed by automatic soft deletion.
+
+Run the following workers as supervised processes:
+
+    python -m app.workers.account_deletion_worker
+    python -m app.workers.account_deletion_email_worker
+
+New requests require a registered-email OTP and a single-use authorization.
+The OTP endpoint requires Resend and returns 503 while delivery is disabled.
+Keep these settings until delivery is explicitly approved.
+
+    EMAIL_PROVIDER=smtp
+    SMTP_ENABLED=false
+    RESEND_ENABLED=false
+    ACCOUNT_DELETION_EMAIL_ENABLED=false
+    ACCOUNT_DELETION_EMAIL_REMINDERS_ENABLED=false
+
+Dedicated Swagger documentation: /docs/account-deletion
+
+See the [Account Deletion and Recovery API documentation](docs/account-deletion-api.md) for API contracts, migrations, testing and deployment instructions.

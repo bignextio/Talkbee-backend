@@ -25,12 +25,16 @@ def test_prepare_call_reuses_transaction_started_by_authentication():
         id=uuid4(),
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host_user = SimpleNamespace(
         id=uuid4(),
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
     host = SimpleNamespace(
         id=uuid4(), user_id=host_user.id, is_active=True,
@@ -53,11 +57,26 @@ def test_prepare_call_reuses_transaction_started_by_authentication():
     db.begin.side_effect = InvalidRequestError(
         "A transaction is already begun on this Session."
     )
-    db.execute.side_effect = [
-        QueryResult(caller), QueryResult(host), QueryResult(wallet),
+    participants = {
+        caller.id: caller,
+        host_user.id: host_user,
+    }
+
+    locked_users = [
+        participants[user_id]
+        for user_id in sorted(participants, key=str)
     ]
-    db.get.return_value = host_user
-    db.scalar.return_value = None
+
+    db.scalar.side_effect = [
+        host_user.id,
+        *locked_users,
+        None,
+    ]
+
+    db.execute.side_effect = [
+        QueryResult(host),
+        QueryResult(wallet),
+    ]
 
     call = _prepare_call(
         db,
@@ -161,6 +180,8 @@ def test_token_participant_resolution_uses_caller_identity_and_stored_room():
         name="Caller",
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host_user = SimpleNamespace(
@@ -168,6 +189,8 @@ def test_token_participant_resolution_uses_caller_identity_and_stored_room():
         name="Host",
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host = SimpleNamespace(
@@ -226,6 +249,8 @@ def test_token_participant_resolution_checks_host_ownership():
         name="Host",
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     caller = SimpleNamespace(
@@ -233,6 +258,8 @@ def test_token_participant_resolution_checks_host_ownership():
         name="Caller",
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     class DB:

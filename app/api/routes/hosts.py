@@ -381,7 +381,19 @@ def get_host_ratings(
     limit: int = Query(20, ge=1, le=100, description="Number of recent ratings per page, from 1 to 100."),
     db: Session = Depends(get_db),
 ):
+    host = db.get(Host, host_id)
+    if host is not None and _owner_deleted(db, host):
+        raise LocalizedHTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            message_key="host.not_found",
+        )
     return get_host_rating_summary(db, host_id, page=page, limit=limit)
+
+
+def _owner_deleted(db: Session, host: Host) -> bool:
+    """Hosts of deleted accounts are gone from every public view."""
+    owner = db.get(User, host.user_id)
+    return owner is None or owner.deleted_at is not None
 
 @router.get(
     "/{host_id}",
@@ -402,9 +414,17 @@ def get_host_by_id(
 ):
     """Retrieve public details for a Host by its ID."""
 
-    host = db.get(Host, host_id)
+    host = db.scalar(
+        select(Host)
+        .join(User, User.id == Host.user_id)
+        .where(
+            Host.id == host_id,
+            User.is_deletion_requested.is_(False),
+            User.deleted_at.is_(None),
+        )
+    )
 
-    if host is None:
+    if host is None or _owner_deleted(db, host):
         raise LocalizedHTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             message_key="host.not_found",

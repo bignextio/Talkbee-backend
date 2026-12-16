@@ -1,0 +1,54 @@
+# Environment variables and secrets
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Git metadata
+.git
+
+# Python virtual environments
+.venv
+venv
+env
+
+# Python generated files
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+.coverage.*
+htmlcov
+
+# IDE configuration
+.vscode
+.idea
+
+# Build artifacts
+build
+dist
+**/*.egg-info
+
+# Logs and temporary files
+repair_account_deletion_locales.py
+emotalker_*_review.txt
+email_previews/
+**/*.log
+**/*.tmp
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Nested private keys
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

@@ -7,6 +7,10 @@ from app.core.exceptions import LocalizedHTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes.warnings import router as warnings_router
+from app.api.routes.account_deletion import PUBLIC_PREFIX as ACCOUNT_DELETION_PREFIX
+from app.api.routes.account_deletion import router as account_deletion_router
+from app.core.config import settings
+from app.core.scoped_cors import PathScopedCORSMiddleware
 from fastapi import Depends, FastAPI, Request
 from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
@@ -44,6 +48,7 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.referrals import router as referrals_router
+from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
@@ -119,6 +124,7 @@ app = FastAPI(
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
+        {"name": "Account Deletion", "description": "Delete an account from the EmoTalker website (email code, no sign-in) or from the app. Accounts are deactivated and hidden, then anonymised after the retention period."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -126,8 +132,17 @@ app = FastAPI(
         {"name": "Admin Reports", "description": "Administrator report investigation, moderation and audit history."},
         {
        "name": "Warnings",
-        "description": "Retrieve warnings issued to the authenticated account.",
-},
+        "description": "Retrieve warnings issued to the authenticated account."},
+        {
+            "name": "Account Deletion",
+            "description": (
+                "Send an email OTP, verify the six-digit code, then submit the "
+                "single-use authorization with the deletion request. "
+                "Check deletion status or recover the account before the "
+                "30-day UTC deadline. Finalization performs soft deletion."
+            ),
+        },
+
     ],
     docs_url=None,
     redoc_url=None,
@@ -204,6 +219,9 @@ app.add_exception_handler(
 )
 
 
+# CORS must wrap sanitized errors so allowed clients can read them.
+app.add_middleware(SensitiveResponseMiddleware)
+
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
@@ -223,6 +241,20 @@ app.add_middleware(
     expose_headers=["Retry-After", "X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
 
+# The public account deletion endpoints are called from the EmoTalker
+# website. Added last, so it runs before the app-wide policy above.
+app.add_middleware(
+    PathScopedCORSMiddleware,
+    prefix=ACCOUNT_DELETION_PREFIX,
+    allow_origins=settings.ACCOUNT_DELETION_ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+    expose_headers=["Retry-After"],
+)
+
+
+
 
 # Register API Routers
 app.include_router(auth_router)
@@ -239,11 +271,13 @@ app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
 app.include_router(referrals_router)
+app.include_router(account_deletion_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
+app.include_router(account_deletion_router)
 
 
 # OAuth2 Redirect

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.exceptions import LocalizedHTTPException
 
-from app.core.account_status import is_account_suspended
+from app.core.account_status import is_account_access_allowed
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.localization import get_request_language, translate
@@ -29,6 +29,9 @@ from app.services.google_user_service import (
     GoogleAccountConflictError,
     InactiveUserError,
     SuspendedUserError,
+    PendingAccountDeletionError,
+    AccountRecoveryPeriodExpiredError,
+    DeletedUserError,
     get_or_create_google_user,
 )
 from app.services.refresh_token_service import (
@@ -249,7 +252,7 @@ def update_my_language(
         401: {
             "description": (
                 "Refresh token is invalid, expired, revoked, "
-                "or belongs to an inactive or suspended account."
+                "or belongs to an inactive, suspended, pending-deletion or deleted account."
             )
         },
         500: {
@@ -278,16 +281,15 @@ def refresh_access_token(
     except jwt.InvalidTokenError:
         raise unauthorized
 
-    user = db.get(User, user_id)
-
-    if user is None or not user.is_active:
-        raise unauthorized
-
-    # BIGNEXT-35: Prevent suspended accounts from refreshing tokens
-    if is_account_suspended(user):
-        raise unauthorized
-
     try:
+        # Serialize token rotation with account deletion and recovery.
+        user = db.get(
+            User, user_id, with_for_update=True, populate_existing=True
+        )
+        if user is None or not is_account_access_allowed(user):
+            db.rollback()
+            raise unauthorized
+
         revoked = revoke_refresh_token(
             db,
             UUID(token_id),
@@ -538,7 +540,8 @@ def logout(
             },
         },
         403: {
-            "description": "The Emotalker account is inactive or temporarily suspended."
+            "description": "The Emotalker account is inactive, suspended, pending deletion, "
+            "past its recovery deadline or deleted."
         },
         409: {
             "description": "A conflicting account already uses the email."
@@ -627,6 +630,24 @@ def google_login(
                 "auth.account_suspended",
                 language,
             ),
+        )
+
+    except PendingAccountDeletionError:
+        db.rollback()
+        raise LocalizedHTTPException(
+            status_code=403, message_key="account_deletion.pending"
+        )
+
+    except AccountRecoveryPeriodExpiredError:
+        db.rollback()
+        raise LocalizedHTTPException(
+            status_code=403, message_key="account_deletion.recovery_expired"
+        )
+
+    except DeletedUserError:
+        db.rollback()
+        raise LocalizedHTTPException(
+            status_code=403, message_key="account_deletion.already_deleted"
         )
 
     except Exception:

@@ -304,7 +304,7 @@ def test_activate_host_without_media(client, mock_db, language):
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_public_host_not_found(client, mock_db, language):
-    mock_db.get.return_value = None
+    mock_db.scalar.return_value = None
 
     response = client.get(
         f"{BASE_URL}/{uuid4()}",

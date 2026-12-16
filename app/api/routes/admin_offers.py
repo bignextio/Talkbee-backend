@@ -428,8 +428,10 @@ def preview_user(
     db: Session = Depends(get_db),
     _admin: AdminUser = Depends(require_permission("offers.read")),
 ) -> OfferUserPreviewData:
-    _user_or_404(db, user_id)
-    profile, matches = PersonalizedOfferService(db).preview(user_id)
+    service = PersonalizedOfferService(db)
+    if not service.account_available(user_id):
+        raise LocalizedHTTPException(status_code=404, message_key="common.user_not_found")
+    profile, matches = service.preview(user_id)
     db.commit()
     return OfferUserPreviewData(
         profile=profile.to_dict(),

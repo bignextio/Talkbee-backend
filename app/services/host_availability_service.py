@@ -38,6 +38,8 @@ def _fetch_active_host_batch(
         .where(
             Host.is_active.is_(True),
             User.is_active.is_(True),
+            User.is_deletion_requested.is_(False),
+            User.deleted_at.is_(None),
             or_(
                 User.suspended_until.is_(None),
                 User.suspended_until <= func.now(),
