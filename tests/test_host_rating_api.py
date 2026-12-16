@@ -329,3 +329,153 @@ def test_concurrent_submissions_create_exactly_one_rating(pg_engine):
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous)
+
+
+# ============================================================
+# Account deletion - public host visibility
+# ============================================================
+
+@pytest.mark.parametrize(
+    "state",
+    ["pending", "expired", "deleted"],
+)
+@pytest.mark.parametrize(
+    "suffix",
+    ["", "/ratings"],
+)
+def test_account_deletion_hides_public_host(api, state, suffix):
+    client, db, _, host_user, _, host = api
+
+    now = datetime.now(timezone.utc)
+    host_id = host.id
+
+    host_user.is_deletion_requested = True
+    host_user.deletion_requested_at = now - timedelta(days=1)
+    host_user.scheduled_deletion_at = now + timedelta(days=29)
+    host_user.deletion_reason = "privacy_concern"
+
+    if state in ("expired", "deleted"):
+        host_user.deletion_requested_at = now - timedelta(days=31)
+        host_user.scheduled_deletion_at = now - timedelta(days=1)
+
+    if state == "deleted":
+        host_user.is_active = False
+        host_user.is_deletion_requested = False
+        host_user.deleted_at = now
+
+    db.commit()
+
+    response = client.get(
+        f"/api/v1/hosts/{host_id}{suffix}"
+    )
+
+    assert response.status_code == 404, response.text
+
+    db.expire_all()
+
+    stored_host = db.get(Host, host_id)
+
+    assert stored_host is not None
+    assert stored_host.is_active is True
+
+
+@pytest.mark.parametrize("suffix", ["", "/ratings"])
+def test_recovered_host_is_publicly_visible(api, suffix):
+    client, db, _, host_user, _, host = api
+
+    now = datetime.now(timezone.utc)
+    host_id = host.id
+
+    host_user.is_deletion_requested = True
+    host_user.deletion_requested_at = now
+    host_user.scheduled_deletion_at = now + timedelta(days=30)
+    host_user.deletion_reason = "privacy_concern"
+
+    db.commit()
+
+    path = f"/api/v1/hosts/{host_id}{suffix}"
+
+    assert client.get(path).status_code == 404
+
+    host_user.is_deletion_requested = False
+    host_user.deletion_requested_at = None
+    host_user.scheduled_deletion_at = None
+    host_user.deletion_reason = None
+    host_user.deletion_feedback = None
+
+    db.commit()
+
+    response = client.get(path)
+
+    assert response.status_code == 200, response.text
+
+
+def test_account_deletion_preserves_existing_ratings(api):
+    client, db, caller, host_user, _, host = api
+
+    call = make_call(db, caller, host)
+    db.commit()
+
+    response = submit(
+        client,
+        caller,
+        call.id,
+        rating=5,
+        review="Original review",
+    )
+
+    assert response.status_code == 201
+
+    rating_id = UUID(response.json()["data"]["id"])
+    host_id = host.id
+    now = datetime.now(timezone.utc)
+
+    host_user.is_deletion_requested = False
+    host_user.is_active = False
+    host_user.deletion_requested_at = now - timedelta(days=31)
+    host_user.scheduled_deletion_at = now - timedelta(days=1)
+    host_user.deletion_reason = "privacy_concern"
+    host_user.deleted_at = now
+
+    db.commit()
+
+    assert client.get(
+        f"/api/v1/hosts/{host_id}/ratings"
+    ).status_code == 404
+
+    db.expire_all()
+
+    stored_rating = db.get(HostRating, rating_id)
+
+    assert stored_rating is not None
+    assert stored_rating.host_id == host_id
+    assert stored_rating.rating == 5
+    assert stored_rating.review == "Original review"
+
+    assert db.get(Host, host_id) is not None
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["inactive_host", "inactive_user", "suspended_user"],
+)
+@pytest.mark.parametrize("suffix", ["", "/ratings"])
+def test_existing_public_visibility_policy_preserved(api, state, suffix):
+    client, db, _, host_user, _, host = api
+
+    if state == "inactive_host":
+        host.is_active = False
+    elif state == "inactive_user":
+        host_user.is_active = False
+    else:
+        host_user.suspended_until = (
+            datetime.now(timezone.utc) + timedelta(hours=1)
+        )
+
+    db.commit()
+
+    response = client.get(
+        f"/api/v1/hosts/{host.id}{suffix}"
+    )
+
+    assert response.status_code == 200, response.text

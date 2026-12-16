@@ -29,6 +29,10 @@ def _claim():
             .where(
                 OutboxEvent.published_at.is_(None),
                 OutboxEvent.available_at <= datetime.now(timezone.utc),
+                ~OutboxEvent.event_type.startswith(
+                    "account_deletion.email.",
+                    autoescape=True,
+                ),
             )
             .order_by(OutboxEvent.available_at)
             .with_for_update(skip_locked=True)

@@ -68,3 +68,4 @@ google-auth==2.62.2
 requests==2.34.2
 livekit-api==2.0.1
 redis==6.4.0
+resend==2.58.0

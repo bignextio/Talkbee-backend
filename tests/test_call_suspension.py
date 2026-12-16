@@ -30,6 +30,8 @@ def environment():
         profile_picture=None,
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host_user = SimpleNamespace(
@@ -38,6 +40,8 @@ def environment():
         profile_picture=None,
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host = SimpleNamespace(
@@ -126,13 +130,26 @@ def query_result(value):
 
 
 def prepare_database(env):
+    participants = {
+        env.caller.id: env.caller,
+        env.host_user.id: env.host_user,
+    }
+
+    locked_users = [
+        participants[user_id]
+        for user_id in sorted(participants, key=str)
+    ]
+
+    env.db.scalar.side_effect = [
+        env.host_user.id,
+        *locked_users,
+        None,
+    ]
+
     env.db.execute.side_effect = [
-        query_result(env.caller),
         query_result(env.host),
         query_result(env.wallet),
     ]
-
-    env.db.scalar.return_value = None
 
 
 def assert_error(error, status_code, message_key):
@@ -974,6 +991,8 @@ def test_unrelated_user_cannot_obtain_token(environment):
         name="Outsider",
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     env.db.scalar.return_value = env.call
@@ -1053,3 +1072,217 @@ async def test_suspended_account_prevents_livekit_signing(
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+# ============================================================
+# Account deletion eligibility tests
+# ============================================================
+
+def set_deletion_state(user, state):
+    now = datetime.now(timezone.utc)
+
+    user.is_active = state != "deleted"
+    user.is_deletion_requested = state in ("pending", "expired")
+    user.deleted_at = now if state == "deleted" else None
+
+    user.deletion_requested_at = now - timedelta(days=1)
+    user.scheduled_deletion_at = now + timedelta(days=29)
+
+    if state == "expired":
+        user.deletion_requested_at = now - timedelta(days=31)
+        user.scheduled_deletion_at = now - timedelta(days=1)
+
+    if state == "recovered":
+        user.deletion_requested_at = None
+        user.scheduled_deletion_at = None
+
+
+@pytest.mark.parametrize("state", ["pending", "expired", "deleted"])
+@pytest.mark.parametrize("participant", ["caller", "host_user"])
+def test_account_deletion_blocks_call_initiation(
+    environment, state, participant
+):
+    env = environment
+
+    set_deletion_state(getattr(env, participant), state)
+    prepare_database(env)
+
+    with pytest.raises(HTTPException) as error:
+        call_service._prepare_call(
+            env.db, env.caller, env.payload
+        )
+
+    if participant == "caller":
+        if state == "deleted":
+            assert_error(error, 401, "call.caller_inactive")
+        else:
+            assert_error(error, 403, "account_deletion.not_allowed")
+    else:
+        if state == "deleted":
+            assert_error(error, 400, "call.host_inactive")
+        else:
+            assert_error(error, 409, "call.host_unavailable")
+
+    env.db.add.assert_not_called()
+    env.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["pending", "expired", "deleted"])
+@pytest.mark.parametrize("participant", ["caller", "host_user"])
+def test_account_deletion_blocks_call_ringing(
+    environment, state, participant
+):
+    env = environment
+
+    set_deletion_state(getattr(env, participant), state)
+    env.db.execute.return_value = query_result(env.call)
+
+    with pytest.raises(HTTPException) as error:
+        call_service._ring_call(
+            env.db, env.call.id, env.caller
+        )
+
+    if participant == "caller":
+        if state == "deleted":
+            assert_error(error, 401, "call.caller_inactive")
+        else:
+            assert_error(error, 403, "account_deletion.not_allowed")
+    else:
+        assert_error(error, 409, "call.host_unavailable")
+
+    assert env.call.status == "initiated"
+    env.db.add.assert_not_called()
+    env.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["pending", "expired", "deleted"])
+@pytest.mark.parametrize("participant", ["caller", "host_user"])
+def test_account_deletion_blocks_call_acceptance(
+    environment, state, participant
+):
+    env = environment
+    env.call.status = "ringing"
+
+    set_deletion_state(getattr(env, participant), state)
+
+    env.db.scalar.return_value = env.host
+    env.db.execute.return_value = query_result(env.call)
+
+    with pytest.raises(HTTPException) as error:
+        call_service._transition_host_call(
+            env.db,
+            env.host_user.id,
+            env.call.id,
+            "accept",
+        )
+
+    if participant == "host_user":
+        if state == "deleted":
+            assert_error(error, 403, "auth.account_inactive")
+        else:
+            assert_error(error, 403, "account_deletion.not_allowed")
+    else:
+        assert_error(error, 409, "call.not_accepted")
+
+    assert env.call.status == "ringing"
+    env.db.add.assert_not_called()
+    env.db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["pending", "expired", "deleted"])
+@pytest.mark.parametrize("requester", ["caller", "host_user"])
+@pytest.mark.parametrize("restricted", ["caller", "host_user"])
+def test_account_deletion_blocks_participant_token(
+    environment, state, requester, restricted
+):
+    env = environment
+    env.call.status = "accepted"
+
+    set_deletion_state(getattr(env, restricted), state)
+    env.db.scalar.return_value = env.call
+
+    with pytest.raises(HTTPException) as error:
+        call_service._participant_for_call(
+            env.db,
+            env.call.id,
+            getattr(env, requester),
+        )
+
+    if requester == restricted:
+        if state == "deleted":
+            assert_error(error, 403, "auth.account_inactive")
+        else:
+            assert_error(error, 403, "account_deletion.not_allowed")
+    else:
+        assert_error(error, 409, "call.not_accepted")
+
+
+@pytest.mark.parametrize("state", ["pending", "expired", "deleted"])
+def test_account_deletion_blocks_incoming_calls(environment, state):
+    env = environment
+
+    set_deletion_state(env.host_user, state)
+    env.db.scalar.return_value = env.host
+
+    with pytest.raises(HTTPException) as error:
+        call_service._incoming_calls(
+            env.db, env.host_user.id
+        )
+
+    expected = (
+        "auth.account_inactive"
+        if state == "deleted"
+        else "account_deletion.not_allowed"
+    )
+
+    assert_error(error, 403, expected)
+    env.db.execute.assert_not_called()
+
+
+def test_incoming_query_excludes_deletion_accounts(environment):
+    env = environment
+
+    env.db.scalar.return_value = env.host
+    env.db.execute.return_value.all.return_value = []
+
+    result = call_service._incoming_calls(
+        env.db, env.host_user.id
+    )
+
+    assert result == []
+
+    statement = env.db.execute.call_args.args[0]
+
+    sql = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    sql = " ".join(sql.lower().split())
+    where_clause = sql.rsplit(" where ", 1)[-1]
+
+    assert "users.is_deletion_requested is false" in where_clause
+    assert "users.deleted_at is null" in where_clause
+
+
+@pytest.mark.parametrize("requester", ["caller", "host_user"])
+def test_recovered_accounts_can_obtain_participant_details(
+    environment, requester
+):
+    env = environment
+    env.call.status = "accepted"
+
+    set_deletion_state(env.caller, "recovered")
+    set_deletion_state(env.host_user, "recovered")
+
+    env.db.scalar.return_value = env.call
+
+    result = call_service._participant_for_call(
+        env.db,
+        env.call.id,
+        getattr(env, requester),
+    )
+
+    assert result is not None

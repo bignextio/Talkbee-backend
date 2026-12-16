@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.call import Call
 from app.models.host import Host
+from app.models.user import User
 from app.models.host_rating import HostRating
 from app.schemas.host_rating import HostRatingCreate, HostRatingReview, HostRatingSummaryResponse
 
@@ -40,7 +41,16 @@ def submit_host_rating(db: Session, user_id: UUID, call_id: UUID, payload: HostR
 def get_host_rating_summary(db: Session, host_id: UUID, *, page: int = 1, limit: int = 20) -> HostRatingSummaryResponse:
     if page < 1 or not 1 <= limit <= 100:
         raise HTTPException(422, "Invalid rating pagination")
-    if db.get(Host, host_id) is None:
+    visible_host_id = db.scalar(
+        select(Host.id)
+        .join(User, User.id == Host.user_id)
+        .where(
+            Host.id == host_id,
+            User.is_deletion_requested.is_(False),
+            User.deleted_at.is_(None),
+        )
+    )
+    if visible_host_id is None:
         raise HTTPException(404, "Host profile not found")
     counts = db.execute(select(HostRating.rating, func.count()).where(
         HostRating.host_id == host_id,

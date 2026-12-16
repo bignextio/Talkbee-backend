@@ -97,6 +97,8 @@ def referral_environment(monkeypatch):
     db = MagicMock()
 
     user = SimpleNamespace(
+        is_deletion_requested=False,
+        deleted_at=None,
         id=uuid4(),
         is_active=True,
         referral_claim_expires_at=(
@@ -283,13 +285,23 @@ def test_referral_claim_errors_localized(
     user = env.user
 
     owner = SimpleNamespace(
+        is_deletion_requested=False,
+        deleted_at=None,
         user_id=uuid4(),
         referral_code=VALID_CODE,
         is_active=True,
     )
 
+    owner_user = SimpleNamespace(
+        id=owner.user_id,
+        is_active=True,
+        is_deletion_requested=False,
+        deleted_at=None,
+    )
+
     if scenario == "missing_user":
         env.db.scalar.side_effect = [
+            None,
             None,
         ]
 
@@ -297,11 +309,13 @@ def test_referral_claim_errors_localized(
         user.is_active = False
 
         env.db.scalar.side_effect = [
+            None,
             user,
         ]
 
     elif scenario == "duplicate":
         env.db.scalar.side_effect = [
+            None,
             user,
             uuid4(),
         ]
@@ -310,6 +324,7 @@ def test_referral_claim_errors_localized(
         user.referral_claim_expires_at = None
 
         env.db.scalar.side_effect = [
+            None,
             user,
             None,
         ]
@@ -321,12 +336,14 @@ def test_referral_claim_errors_localized(
         )
 
         env.db.scalar.side_effect = [
+            None,
             user,
             None,
         ]
 
     elif scenario == "invalid_code":
         env.db.scalar.side_effect = [
+            None,
             user,
             None,
             None,
@@ -336,14 +353,21 @@ def test_referral_claim_errors_localized(
         owner.user_id = user.id
 
         env.db.scalar.side_effect = [
+            user.id,
             user,
             None,
             owner,
         ]
 
     elif scenario == "paid_call":
+        participants = sorted(
+            [user, owner_user],
+            key=lambda participant: str(participant.id),
+        )
+
         env.db.scalar.side_effect = [
-            user,
+            owner.user_id,
+            *participants,
             None,
             owner,
             uuid4(),

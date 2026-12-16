@@ -29,7 +29,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import engine
 
 from app.api.routes.auth import router as auth_router
-from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.reports import router as reports_router
 from app.api.routes.admin_reports import router as admin_reports_router
 from app.api.routes.admin import router as admin_router
@@ -44,6 +43,11 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.referrals import router as referrals_router
+from app.api.routes.account_deletion import router as account_deletion_router
+from app.api.routes.account_deletion_web import (
+    PREFIX as ACCOUNT_DELETION_WEB_PREFIX,
+    router as account_deletion_web_router,
+)
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
@@ -51,6 +55,10 @@ from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.scoped_cors import PathScopedCORSMiddleware
+from app.core.sensitive_response_middleware import (
+    SensitiveResponseMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +113,6 @@ app = FastAPI(
     openapi_tags=[
         {"name": "Referrals", "description": "Referral codes, attribution, statistics, history, and wallet bonus rewards."},
         {"name": "Authentication", "description": "Google sign-in, access-token refresh, logout, and the authenticated account shortcut."},
-        {"name": "Account Deletion", "description": "Delete an account from the website (emailed 6-digit code) or from the app. Accounts are deactivated and kept for the retention period."},
         {"name": "Admin", "description": "Admin authentication, account management, permission protected operations, and audit logs."},
         {"name": "Profile", "description": "Authenticated TalkBee user profile information."},
         {"name": "Languages", "description": "Selectable languages and the authenticated user's multi-language selection."},
@@ -126,8 +133,17 @@ app = FastAPI(
         {"name": "Admin Reports", "description": "Administrator report investigation, moderation and audit history."},
         {
        "name": "Warnings",
-        "description": "Retrieve warnings issued to the authenticated account.",
-},
+        "description": "Retrieve warnings issued to the authenticated account."},
+        {
+            "name": "Account Deletion",
+            "description": (
+                "Send an email OTP, verify the six-digit code, then submit the "
+                "single-use authorization with the deletion request. "
+                "Check deletion status or recover the account before the "
+                "30-day UTC deadline. Finalization performs soft deletion."
+            ),
+        },
+
     ],
     docs_url=None,
     redoc_url=None,
@@ -204,6 +220,9 @@ app.add_exception_handler(
 )
 
 
+# CORS must wrap sanitized errors so allowed clients can read them.
+app.add_middleware(SensitiveResponseMiddleware)
+
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
@@ -213,20 +232,32 @@ app.add_middleware(
         "http://localhost:5501",
         "http://127.0.0.1:5501",
         "http://localhost:3000",
-        # Public website (delete-account page)
-        *[o.strip() for o in settings.ACCOUNT_DELETION_ALLOWED_ORIGINS.split(",") if o.strip()],
     ],
     allow_credentials=True,
     #allow_methods=["GET", "POST", "OPTIONS"],
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
+    expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
+
+# The emotalker.com deletion page calls these endpoints from the browser.
+# Added last so it answers their preflights; no cookies are involved.
+app.add_middleware(
+    PathScopedCORSMiddleware,
+    prefix=ACCOUNT_DELETION_WEB_PREFIX,
+    allow_origins=settings.account_deletion_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept-Language"],
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
+
+
 
 
 # Register API Routers
 app.include_router(auth_router)
-app.include_router(account_deletion_router)
 app.include_router(admin_router)
 app.include_router(host_presence_router)
 app.include_router(profile_router)
@@ -239,6 +270,8 @@ app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
 app.include_router(referrals_router)
+app.include_router(account_deletion_router)
+app.include_router(account_deletion_web_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)
