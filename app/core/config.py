@@ -1,6 +1,8 @@
 """Central application configuration."""
 
-from pydantic import Field
+from typing import Literal
+
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +38,84 @@ class Settings(BaseSettings):
     RAZORPAY_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
     OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
     OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
+
+    # Account deletion email notification configuration.
+    ACCOUNT_DELETION_EMAIL_ENABLED: bool = False
+    ACCOUNT_DELETION_EMAIL_REMINDERS_ENABLED: bool = False
+
+    ACCOUNT_DELETION_EMAIL_MAX_FAILURES: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+    )
+
+    ACCOUNT_DELETION_EMAIL_REMINDER_DAYS: int = Field(
+        default=7, ge=1, le=29
+    )
+
+    ACCOUNT_DELETION_EMAIL_FINAL_REMINDER_HOURS: int = Field(
+        default=24, ge=1, le=23 * 24
+    )
+
+    # Email delivery provider selection.
+    EMAIL_PROVIDER: Literal["smtp", "resend"] = "smtp"
+
+    # Resend email configuration.
+    RESEND_ENABLED: bool = False
+
+    # Dedicated signing secret for account deletion OTPs.
+    ACCOUNT_DELETION_OTP_SECRET: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+
+    RESEND_API_KEY: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    RESEND_FROM_EMAIL: str = ""
+    RESEND_FROM_NAME: str = "Emotalker"
+    RESEND_TIMEOUT_SECONDS: float = Field(
+        default=10, gt=0, le=60
+    )
+
+    # SMTP email configuration.
+    SMTP_ENABLED: bool = False
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "Emotalker"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    SMTP_TIMEOUT_SECONDS: float = Field(
+        default=10, gt=0, le=60
+    )
+
+    @model_validator(mode="after")
+    def validate_account_deletion_email_schedule(self):
+        """Validate enabled account deletion reminder intervals."""
+
+        if (
+            self.ACCOUNT_DELETION_EMAIL_ENABLED
+            and self.ACCOUNT_DELETION_EMAIL_REMINDERS_ENABLED
+        ):
+            reminder_hours = (
+                self.ACCOUNT_DELETION_EMAIL_REMINDER_DAYS * 24
+            )
+
+            final_reminder_hours = (
+                self.ACCOUNT_DELETION_EMAIL_FINAL_REMINDER_HOURS
+            )
+
+            if final_reminder_hours >= reminder_hours:
+                raise ValueError(
+                    "The final account deletion reminder must "
+                    "occur after the first reminder."
+                )
+
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

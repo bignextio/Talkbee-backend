@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="{{ language }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
+    <meta name="supported-color-schemes" content="dark">
+
+    <title>{{ subject }}</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #150C1D;
+            font-family: Arial, sans-serif;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        table {
+            border-spacing: 0;
+            border-collapse: separate;
+        }
+
+        img {
+            border: 0;
+            display: block;
+        }
+
+        @media only screen and (max-width: 600px) {
+            .outer-padding {
+                padding: 16px 12px !important;
+            }
+
+            .content-padding {
+                padding: 24px 20px !important;
+            }
+
+            .email-heading {
+                font-size: 24px !important;
+            }
+        }
+    </style>
+</head>
+
+<body style="margin:0;padding:0;background-color:#150C1D;">
+
+<table role="presentation"
+       width="100%"
+       cellpadding="0"
+       cellspacing="0"
+       bgcolor="#150C1D">
+
+    <tr>
+        <td align="center"
+            class="outer-padding"
+            style="padding:40px 20px;">
+
+            <table role="presentation"
+                   width="100%"
+                   cellpadding="0"
+                   cellspacing="0"
+                   style="max-width:560px;">
+
+                <tr>
+                    <td align="center"
+                        style="padding:0 0 28px;">
+
+                        <img
+                            src="https://www.emotalker.com/assets/img/emotalker-logo-horizontal-dark.svg"
+                            alt="Emotalker"
+                            width="180"
+                            style="width:180px;max-width:100%;height:auto;color:#FFF1E6;font-size:24px;font-weight:bold;"
+                        >
+
+                    </td>
+                </tr>
+
+                <tr>
+                    <td bgcolor="#1F1229"
+                        style="background-color:#1F1229;border:1px solid #3A2748;border-radius:20px;">
+
+                        <table role="presentation"
+                               width="100%"
+                               cellpadding="0"
+                               cellspacing="0">
+
+                            <tr>
+                                <td class="content-padding"
+                                    style="padding:36px 32px;">
+
+                                    <h1 class="email-heading"
+                                        style="margin:0 0 24px;color:#FFF1E6;font-size:28px;line-height:1.35;text-align:center;font-weight:bold;">
+                                        {{ subject }}
+                                    </h1>
+
+                                    {% block content %}{% endblock %}
+
+                                </td>
+                            </tr>
+
+                        </table>
+
+                    </td>
+                </tr>
+
+                <tr>
+                    <td align="center"
+                        style="padding:28px 12px 8px;color:#8E7FA0;font-size:13px;line-height:1.7;">
+
+                        Emotalker
+
+                    </td>
+                </tr>
+
+                <tr>
+                    <td align="center"
+                        style="padding:0 12px 16px;">
+
+                        <a href="https://www.emotalker.com/"
+                           style="color:#EF4B6C;font-size:13px;text-decoration:none;">
+                            www.emotalker.com
+                        </a>
+
+                    </td>
+                </tr>
+
+            </table>
+
+        </td>
+    </tr>
+
+</table>
+
+</body>
+</html>

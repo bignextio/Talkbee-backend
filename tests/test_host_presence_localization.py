@@ -33,6 +33,9 @@ def presence_context():
     user = SimpleNamespace(
         id=uuid4(),
         is_active=True,
+        tokens_invalidated_at=None,
+        is_deletion_requested=False,
+        deleted_at=None,
     )
 
     host = SimpleNamespace(
@@ -160,7 +163,8 @@ def test_websocket_ticket_success_localization(
     assert body["data"]["websocket_path"] == "/api/v1/ws/host"
 
     presence_context.presence.create_websocket_ticket.assert_awaited_once_with(
-        presence_context.user.id
+        presence_context.user.id,
+        tokens_invalidated_at=None,
     )
 
 
@@ -410,3 +414,77 @@ def test_dynamic_call_status_localization(
 
     if language != "en":
         assert "accepted" not in response.json()["detail"]
+
+
+def test_websocket_ticket_with_existing_authentication_cutoff(
+    presence_context,
+):
+    from datetime import datetime, timezone
+
+    env = presence_context
+    cutoff = datetime.now(timezone.utc)
+
+    env.user.tokens_invalidated_at = cutoff
+
+    response = env.client.post(
+        TICKET_URL,
+        headers={"Accept-Language": "en"},
+    )
+
+    assert response.status_code == 201
+
+    env.presence.create_websocket_ticket.assert_awaited_once_with(
+        env.user.id,
+        tokens_invalidated_at=cutoff,
+    )
+
+
+@pytest.mark.parametrize("existing_cutoff", [False, True])
+def test_websocket_ticket_preserves_authentication_snapshot(
+    presence_context,
+    monkeypatch,
+    existing_cutoff,
+):
+    from datetime import datetime, timedelta, timezone
+    from app.api.routes import host_presence
+
+    env = presence_context
+
+    changed_cutoff = datetime.now(timezone.utc)
+
+    original_cutoff = (
+        changed_cutoff - timedelta(days=1)
+        if existing_cutoff
+        else None
+    )
+
+    env.user.tokens_invalidated_at = original_cutoff
+
+    original_owned_host = host_presence._owned_host
+
+    def owned_host_with_changed_cutoff(db, user_id):
+        host = original_owned_host(db, user_id)
+
+        env.user.tokens_invalidated_at = changed_cutoff
+
+        return host
+
+    monkeypatch.setattr(
+        host_presence,
+        "_owned_host",
+        owned_host_with_changed_cutoff,
+    )
+
+    response = env.client.post(
+        TICKET_URL,
+        headers={"Accept-Language": "en"},
+    )
+
+    assert response.status_code == 201
+
+    assert env.user.tokens_invalidated_at == changed_cutoff
+
+    env.presence.create_websocket_ticket.assert_awaited_once_with(
+        env.user.id,
+        tokens_invalidated_at=original_cutoff,
+    )

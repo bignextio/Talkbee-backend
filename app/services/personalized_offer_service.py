@@ -480,6 +480,16 @@ class PersonalizedOfferService:
 
     # generation ---------------------------------------------------------------
 
+    def account_available(self, user_id: uuid.UUID) -> bool:
+        # Serialize with deletion requests, including users selected in an earlier batch.
+        return self.db.scalar(
+            select(User.id).where(
+                User.id == user_id,
+                User.is_deletion_requested.is_(False),
+                User.deleted_at.is_(None),
+            ).with_for_update(read=True)
+        ) is not None
+
     def _lock_user(self, user_id: uuid.UUID) -> None:
         """Serialize generation per user across worker processes."""
         if self.db.get_bind().dialect.name == "postgresql":
@@ -584,6 +594,8 @@ class PersonalizedOfferService:
             return GenerationResult(None, "account_unavailable")
 
         self._lock_user(user.id)
+        if not self.account_available(user.id):
+            return GenerationResult(None, "account_unavailable")
         self.expire_for_user(user.id)
         if reason := self._caps_reason(user.id, settings):
             return GenerationResult(None, reason)
@@ -835,6 +847,8 @@ def eligible_user_ids(db: Session, after: uuid.UUID | None, limit: int, now: dat
     has_purchase = exists().where(CoinPurchase.user_id == User.id, CoinPurchase.payment_status == "paid")
     query = select(User.id).where(
         User.is_active.is_(True),
+        User.is_deletion_requested.is_(False),
+        User.deleted_at.is_(None),
         (User.suspended_until.is_(None)) | (User.suspended_until <= now),
         has_call | has_purchase,
     )
