@@ -72,6 +72,12 @@ def render_otp_email(otp: str, language: str | None) -> AccountDeletionEmail:
     return AccountDeletionEmail(copy["subject"], body, language, html)
 
 
+_MONTHS = (
+    "January", "February", "March", "April", "May", "June", "July",
+    "August", "September", "October", "November", "December",
+)
+
+
 def format_recovery_deadline(
     deadline: datetime,
 ) -> str:
@@ -90,11 +96,13 @@ def format_recovery_deadline(
             "Recovery deadline must include a timezone."
         )
 
+    utc = deadline.astimezone(timezone.utc)
+    hour = utc.hour % 12 or 12
+    period = "AM" if utc.hour < 12 else "PM"
+    # Built by hand so the server locale cannot change the output.
     return (
-        deadline.astimezone(timezone.utc)
-        .isoformat(timespec="microseconds")
-        .replace("T", " ")
-        .replace("+00:00", " UTC")
+        f"{utc.day} {_MONTHS[utc.month - 1]} {utc.year}, "
+        f"{hour}:{utc.minute:02d} {period} UTC"
     )
 
 
