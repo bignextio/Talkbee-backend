@@ -226,22 +226,29 @@ class User(Base):
         server_default=text("'[]'"),
     )
 
-    # Account deletion: the account is deactivated and hidden at deleted_at,
-    # and anonymised by the purge job after purge_after (unless legal_hold).
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    deletion_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
-    # HMAC of the email the account had; flags returning banned users.
-    deleted_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    # Whether the account was deactivated or suspended when it was deleted.
-    restricted_at_deletion: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default="false",
+    # Account deletion: the account is deactivated (is_active=False) and kept
+    # until purge_after for legal, fraud and tax purposes.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
-    # ==================================================
-    # Timestamps
-    # ==================================================
+
+    deletion_source: Mapped[str | None] = mapped_column(
+        String(20),
+        nullable=True,
+    )
+
+    purge_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    legal_hold: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

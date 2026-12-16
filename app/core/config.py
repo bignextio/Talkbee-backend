@@ -38,6 +38,22 @@ class Settings(BaseSettings):
     RAZORPAY_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
     OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
     OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
+    # Account deletion from https://emotalker.com/delete-account.html
+    ACCOUNT_DELETION_OTP_SECRET: str = ""
+    ACCOUNT_DELETION_OTP_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
+    ACCOUNT_DELETION_OTP_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=10)
+    ACCOUNT_DELETION_RESEND_AFTER_SECONDS: int = Field(default=60, ge=10, le=900)
+    ACCOUNT_DELETION_REQUESTS_PER_EMAIL_HOUR: int = Field(default=3, ge=1)
+    ACCOUNT_DELETION_REQUESTS_PER_IP_HOUR: int = Field(default=10, ge=1)
+    ACCOUNT_DELETION_CONFIRMS_PER_IP_HOUR: int = Field(default=20, ge=1)
+    ACCOUNT_DELETION_RETENTION_DAYS: int = Field(default=1095, ge=180)
+    ACCOUNT_DELETION_TRUSTED_PROXIES: str = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32"
+    ACCOUNT_DELETION_ALLOWED_ORIGINS: str = "https://emotalker.com,https://www.emotalker.com"
+    # Transactional email through Resend (https://resend.com)
+    RESEND_API_KEY: str = ""
+    RESEND_API_URL: str = "https://api.resend.com/emails"
+    MAIL_FROM: str = "EmoTalker <no-reply@emotalker.com>"
+    MAIL_REPLY_TO: str = "info@bignext.io"
 
     # Account deletion (website email-OTP flow and in-app deletion).
     # Without ACCOUNT_DELETION_OTP_SECRET the website flow answers 503.
