@@ -62,10 +62,6 @@ def get_wallet_for_update(
     return wallet
 
 
-# Types that take coins out of the wallet; every other type adds coins.
-DEBIT_TRANSACTION_TYPES = frozenset({"debit", "forfeit_on_deletion"})
-
-
 def record_locked_wallet_change(
     db: Session,
     wallet: Wallet,
@@ -89,7 +85,6 @@ def record_locked_wallet_change(
         "credit",
         "refund",
         "purchase",
-        "forfeit_on_deletion",
     }:
         raise ValueError("Unsupported wallet transaction type")
 
@@ -119,7 +114,7 @@ def record_locked_wallet_change(
 
     after = (
         before - amount_coins
-        if transaction_type in DEBIT_TRANSACTION_TYPES
+        if transaction_type == "debit"
         else before + amount_coins
     )
 
