@@ -19,6 +19,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "users.block",
         "wallets.read",
         "wallets.adjust",
+        "offers.read",
+        "offers.manage",
     },
     AdminRole.ADMIN: {
     },
@@ -27,6 +29,7 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
     },
     AdminRole.FINANCE: {
         "wallets.adjust",
+        "offers.read",
     },
 }
 
