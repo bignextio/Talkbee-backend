@@ -30,7 +30,7 @@ def test_branded_alternatives(language, kind):
                             tzinfo=timezone(timedelta(hours=5, minutes=30)))
         message = emails.render_account_deletion_email(kind, language, recovery_deadline=deadline)
         for part in (message.body, message.html_body):
-            assert ("2026-12-31 19:30:00.123456 UTC" in part) == (kind == "request")
+            assert ("31 December 2026, 7:30 PM UTC" in part) == (kind == "request")
     assert message.subject == translate(f"email.account_deletion.{kind}.subject", language)
     assert message.subject in message.html_body
     assert f'lang="{language}"' in message.html_body
