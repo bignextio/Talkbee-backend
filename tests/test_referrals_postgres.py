@@ -2,6 +2,7 @@
 
 Requires CALLS_TEST_DATABASE_URL pointing to a migrated disposable *_test DB.
 """
+from unittest.mock import Mock
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -656,3 +657,744 @@ def test_concurrent_claims_and_rewards_are_serialized(pg_engine):
         assert db.scalar(select(func.count()).select_from(ReferralReward).where(ReferralReward.referral_id == referral_id)) == 2
         assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referrer_id)) == settings.REFERRAL_REFERRER_COINS
         assert db.scalar(select(Wallet.balance_coins).where(Wallet.user_id == referred_id)) == 90 + settings.REFERRAL_REFERRED_COINS
+
+
+# ============================================================
+# Account deletion - referral eligibility
+# ============================================================
+
+def set_referral_deletion_state(user, state):
+    now = datetime.now(timezone.utc)
+
+    user.is_active = True
+    user.is_deletion_requested = True
+    user.deleted_at = None
+    user.deletion_requested_at = now - timedelta(days=1)
+    user.scheduled_deletion_at = now + timedelta(days=29)
+    user.deletion_reason = "privacy_concern"
+
+    if state in ("expired", "deleted"):
+        user.deletion_requested_at = now - timedelta(days=31)
+        user.scheduled_deletion_at = now - timedelta(days=1)
+
+    if state == "deleted":
+        user.is_active = False
+        user.is_deletion_requested = False
+        user.deleted_at = now
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "expired", "deleted"]
+)
+def test_account_deletion_owner_code_validation(api, state):
+    client, db, referrer, referred, _ = api
+
+    value = code_for(db, referrer).referral_code
+
+    set_referral_deletion_state(referrer, state)
+    db.commit()
+
+    response = client.post(
+        "/referrals/validate",
+        json={"referral_code": value},
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["valid"] is False
+
+    db.expire_all()
+
+    stored_code = code_for(db, referrer)
+
+    assert stored_code.referral_code == value
+    assert stored_code.is_active is True
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "expired", "deleted"]
+)
+def test_account_deletion_owner_code_claim(api, state):
+    client, db, referrer, referred, _ = api
+
+    value = code_for(db, referrer).referral_code
+    original_deadline = referred.referral_claim_expires_at
+
+    set_referral_deletion_state(referrer, state)
+    db.commit()
+
+    response = client.post(
+        "/referrals/claim",
+        json={"referral_code": value},
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 404, response.text
+
+    db.expire_all()
+
+    assert db.scalar(
+        select(Referral.id).where(
+            Referral.referred_user_id == referred.id
+        )
+    ) is None
+
+    assert referred.referral_claim_expires_at == original_deadline
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "expired", "deleted"]
+)
+def test_account_deletion_claimant_service_rejected(api, state):
+    _, db, referrer, referred, _ = api
+
+    value = code_for(db, referrer).referral_code
+
+    set_referral_deletion_state(referred, state)
+    db.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        referral_service.claim_referral(
+            db, referred.id, value
+        )
+
+    assert exc.value.status_code == 403
+
+    db.rollback()
+
+    assert db.scalar(
+        select(Referral.id).where(
+            Referral.referred_user_id == referred.id
+        )
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "expired", "deleted"]
+)
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/referrals/me",
+        "/referrals/me/stats",
+        "/referrals/history",
+        "/referrals/validate",
+        "/referrals/claim",
+    ],
+)
+def test_account_deletion_referral_routes_blocked(
+    api, state, path
+):
+    client, db, referrer, referred, _ = api
+
+    value = code_for(db, referrer).referral_code
+    authorization = headers(referred)
+
+    set_referral_deletion_state(referred, state)
+    db.commit()
+
+    if path.endswith(("validate", "claim")):
+        response = client.post(
+            path,
+            json={"referral_code": value},
+            headers=authorization,
+        )
+    else:
+        response = client.get(
+            path,
+            headers=authorization,
+        )
+
+    assert response.status_code == 403, response.text
+
+
+def test_account_deletion_recovered_owner_code_usable(api):
+    client, db, referrer, referred, _ = api
+
+    code = code_for(db, referrer)
+    original_code = code.referral_code
+    original_id = code.id
+
+    set_referral_deletion_state(referrer, "pending")
+    db.commit()
+
+    payload = {"referral_code": original_code}
+
+    response = client.post(
+        "/referrals/validate",
+        json=payload,
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["valid"] is False
+
+    referrer.is_deletion_requested = False
+    referrer.deletion_requested_at = None
+    referrer.scheduled_deletion_at = None
+    referrer.deletion_reason = None
+    referrer.deletion_feedback = None
+
+    db.commit()
+
+    response = client.post(
+        "/referrals/validate",
+        json=payload,
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["valid"] is True
+
+    response = client.post(
+        "/referrals/claim",
+        json=payload,
+        headers=headers(referred),
+    )
+
+    assert response.status_code == 201, response.text
+
+    db.expire_all()
+
+    recovered_code = code_for(db, referrer)
+
+    assert recovered_code.id == original_id
+    assert recovered_code.referral_code == original_code
+    assert recovered_code.is_active is True
+
+    referral = db.scalar(
+        select(Referral).where(
+            Referral.referred_user_id == referred.id
+        )
+    )
+
+    assert referral is not None
+    assert referral.referrer_user_id == referrer.id
+    assert referral.status == "registered"
+
+
+@pytest.mark.parametrize(
+    "state", ["pending", "expired", "deleted"]
+)
+def test_account_deletion_signup_referral_rejected(
+    api, monkeypatch, state
+):
+    client, db, referrer, _, _ = api
+
+    from app.api.routes import auth
+
+    value = code_for(db, referrer).referral_code
+
+    set_referral_deletion_state(referrer, state)
+    db.commit()
+
+    google = {
+        "google_id": uuid4().hex,
+        "email": f"deletion-signup-{uuid4().hex}@example.test",
+    }
+
+    monkeypatch.setattr(
+        auth,
+        "verify_google_token",
+        lambda _: google,
+    )
+
+    response = client.post(
+        "/api/v1/auth/google",
+        json={
+            "id_token": "verified-by-test",
+            "referral_code": value,
+        },
+    )
+
+    assert response.status_code == 404, response.text
+
+    assert db.scalar(
+        select(User.id).where(
+            User.google_id == google["google_id"]
+        )
+    ) is None
+
+    assert db.scalar(
+        select(User.id).where(
+            User.email == google["email"]
+        )
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "participant", ["referrer", "referred"]
+)
+def test_account_deletion_preserves_credited_rewards(
+    api, participant
+):
+    _, db, referrer, referred, _ = api
+
+    referral = claim(api)
+
+    call = make_paid_call(
+        db,
+        referred,
+        referral,
+        seconds=max(
+            65,
+            settings.REFERRAL_MIN_CALL_SECONDS,
+        ),
+    )
+
+    assert referral_service.reward_qualified_call(
+        db, call.id
+    )
+
+    db.commit()
+
+    referral_id = referral.id
+    participants = [referrer.id, referred.id]
+
+    balances_before = dict(
+        db.execute(
+            select(Wallet.user_id, Wallet.balance_coins)
+            .where(Wallet.user_id.in_(participants))
+        ).all()
+    )
+
+    rewards_before = {
+        reward.id: (
+            reward.user_id,
+            reward.coins,
+            reward.status,
+            reward.wallet_transaction_id,
+        )
+        for reward in db.scalars(
+            select(ReferralReward).where(
+                ReferralReward.referral_id == referral_id
+            )
+        ).all()
+    }
+
+    assert len(rewards_before) == 2
+    assert all(
+        reward[2] == "credited"
+        for reward in rewards_before.values()
+    )
+
+    target = (
+        referrer if participant == "referrer"
+        else referred
+    )
+
+    set_referral_deletion_state(target, "deleted")
+
+    db.commit()
+    db.expire_all()
+
+    assert db.get(
+        Referral, referral_id
+    ).status == "rewarded"
+
+    balances_after = dict(
+        db.execute(
+            select(Wallet.user_id, Wallet.balance_coins)
+            .where(Wallet.user_id.in_(participants))
+        ).all()
+    )
+
+    assert balances_after == balances_before
+
+    rewards_after = {
+        reward.id: (
+            reward.user_id,
+            reward.coins,
+            reward.status,
+            reward.wallet_transaction_id,
+        )
+        for reward in db.scalars(
+            select(ReferralReward).where(
+                ReferralReward.referral_id == referral_id
+            )
+        ).all()
+    }
+
+    assert rewards_after == rewards_before
+
+    for reward in rewards_after.values():
+        transaction = db.get(
+            WalletTransaction, reward[3]
+        )
+
+        assert transaction is not None
+        assert transaction.user_id == reward[0]
+        assert transaction.amount_coins == reward[1]
+        assert transaction.transaction_type == "credit"
+
+
+# ============================================================
+# Account deletion - referral transaction concurrency
+# ============================================================
+
+from threading import Barrier
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from app.schemas.account_deletion import AccountDeletionRequest
+from app.services import account_deletion_service as deletion_service
+
+
+@pytest.fixture
+def deletion_referral_pair(pg_engine):
+    assert pg_engine.url.host in ("localhost", "127.0.0.1")
+    assert pg_engine.url.database in {"talkbee_account_deletion_test", "talkbee_account_deletion_regression_test"}
+
+    with Session(pg_engine) as db:
+        first = new_user(db)
+        second = new_user(db)
+
+        first_id = first.id
+        second_id = second.id
+
+        first_code = code_for(db, first).referral_code
+        second_code = code_for(db, second).referral_code
+
+        ids = [first_id, second_id]
+
+        identities = {
+            first_id: first.email,
+            second_id: second.email,
+        }
+
+        db.commit()
+
+    try:
+        yield (
+            pg_engine,
+            first_id,
+            second_id,
+            first_code,
+            second_code,
+        )
+
+    finally:
+        with Session(pg_engine) as db:
+            for uid in ids:
+                user = db.get(User, uid)
+                assert user is not None
+                assert user.email == identities[uid]
+
+            # These tests do not create calls or rewards.
+            # Remove only referrals between our synthetic users.
+            db.execute(
+                text(
+                    "DELETE FROM referrals "
+                    "WHERE referrer_user_id IN (:first, :second) "
+                    "AND referred_user_id IN (:first, :second)"
+                ),
+                {"first": first_id, "second": second_id},
+            )
+
+            for uid in ids:
+                db.execute(
+                    text(
+                        "DELETE FROM referral_codes "
+                        "WHERE user_id = :uid"
+                    ),
+                    {"uid": uid},
+                )
+
+                transaction_count = db.scalar(
+                    text(
+                        "SELECT COUNT(*) FROM wallet_transactions "
+                        "WHERE user_id = :uid OR wallet_id IN "
+                        "(SELECT id FROM wallets WHERE user_id = :uid)"
+                    ),
+                    {"uid": uid},
+                )
+
+                assert transaction_count == 0, (
+                    "Unexpected wallet transactions for synthetic user."
+                )
+
+                reward_count = db.scalar(
+                    text(
+                        "SELECT COUNT(*) FROM referral_rewards "
+                        "WHERE user_id = :uid"
+                    ),
+                    {"uid": uid},
+                )
+
+                assert reward_count == 0, (
+                    "Unexpected referral rewards for synthetic user."
+                )
+
+                nonempty_wallets = db.scalar(
+                    text(
+                        "SELECT COUNT(*) FROM wallets "
+                        "WHERE user_id = :uid AND balance_coins <> 0"
+                    ),
+                    {"uid": uid},
+                )
+
+                assert nonempty_wallets == 0, (
+                    "Synthetic wallet contains coins."
+                )
+
+                db.execute(
+                    text(
+                        "DELETE FROM wallets "
+                        "WHERE user_id = :uid AND balance_coins = 0"
+                    ),
+                    {"uid": uid},
+                )
+
+                db.delete(db.get(User, uid))
+
+            db.commit()
+
+
+def bound_referral_transaction(db):
+    db.execute(text("SET LOCAL lock_timeout = '2s'"))
+    db.execute(text("SET LOCAL statement_timeout = '5s'"))
+
+
+def request_referral_account_deletion(db, uid):
+    return deletion_service.request_account_deletion(
+        db,
+        uid,
+        AccountDeletionRequest(reason="privacy_concern", deletion_authorization_token="a" * 43),
+        otp_service=Mock(spec_set=["consume_authorization"]),
+    )
+
+
+def assert_referral_lock_conflict(error):
+    # PostgreSQL lock_not_available, including lock timeout.
+    assert error.value.orig.sqlstate == "55P03"
+
+
+def attempt_locked_referral_claim(db, uid, code):
+    bound_referral_transaction(db)
+
+    with pytest.raises(OperationalError) as error:
+        referral_service.claim_referral(db, uid, code)
+
+    assert_referral_lock_conflict(error)
+    db.rollback()
+
+
+def attempt_locked_referral_deletion(db, uid):
+    bound_referral_transaction(db)
+
+    with pytest.raises(OperationalError) as error:
+        request_referral_account_deletion(db, uid)
+
+    assert_referral_lock_conflict(error)
+    db.rollback()
+
+
+def test_deletion_referral_race_owner_commits(
+    deletion_referral_pair,
+):
+    engine, owner_id, claimant_id, code, _ = (
+        deletion_referral_pair
+    )
+
+    with Session(engine) as first, Session(engine) as second:
+        request_referral_account_deletion(first, owner_id)
+
+        # Claim cannot pass while deletion holds the owner lock.
+        attempt_locked_referral_claim(
+            second, claimant_id, code
+        )
+
+        first.commit()
+
+        with pytest.raises(HTTPException) as error:
+            referral_service.claim_referral(
+                second, claimant_id, code
+            )
+
+        assert error.value.status_code == 404
+        second.rollback()
+
+        assert second.scalar(
+            select(Referral).where(
+                Referral.referred_user_id == claimant_id
+            )
+        ) is None
+
+        assert second.get(User, owner_id).is_deletion_requested
+
+
+def test_deletion_referral_race_owner_rolls_back(
+    deletion_referral_pair,
+):
+    engine, owner_id, claimant_id, code, _ = (
+        deletion_referral_pair
+    )
+
+    with Session(engine) as first, Session(engine) as second:
+        request_referral_account_deletion(first, owner_id)
+
+        attempt_locked_referral_claim(
+            second, claimant_id, code
+        )
+
+        first.rollback()
+
+        result = referral_service.claim_referral(
+            second, claimant_id, code
+        )
+
+        assert result.referrer_user_id == owner_id
+        assert result.referred_user_id == claimant_id
+
+        second.commit()
+
+        assert not second.get(
+            User, owner_id
+        ).is_deletion_requested
+
+
+def test_deletion_referral_race_claim_commits_first(
+    deletion_referral_pair,
+):
+    engine, owner_id, claimant_id, code, _ = (
+        deletion_referral_pair
+    )
+
+    with Session(engine) as first, Session(engine) as second:
+        result = referral_service.claim_referral(
+            first, claimant_id, code
+        )
+
+        referral_id = result.id
+
+        # Deletion cannot pass while claim holds the owner lock.
+        attempt_locked_referral_deletion(second, owner_id)
+
+        first.commit()
+
+        request_referral_account_deletion(second, owner_id)
+        second.commit()
+
+        stored = second.get(Referral, referral_id)
+
+        assert stored is not None
+        assert stored.referrer_user_id == owner_id
+        assert stored.referred_user_id == claimant_id
+        assert stored.status == "registered"
+
+        assert second.get(User, owner_id).is_deletion_requested
+
+
+def test_deletion_referral_race_claimant_commits(
+    deletion_referral_pair,
+):
+    engine, owner_id, claimant_id, code, _ = (
+        deletion_referral_pair
+    )
+
+    with Session(engine) as first, Session(engine) as second:
+        request_referral_account_deletion(
+            first, claimant_id
+        )
+
+        attempt_locked_referral_claim(
+            second, claimant_id, code
+        )
+
+        first.commit()
+
+        with pytest.raises(HTTPException) as error:
+            referral_service.claim_referral(
+                second, claimant_id, code
+            )
+
+        assert error.value.status_code == 403
+        second.rollback()
+
+        assert second.scalar(
+            select(Referral).where(
+                Referral.referred_user_id == claimant_id
+            )
+        ) is None
+
+
+def test_deletion_referral_race_reciprocal_claims(
+    deletion_referral_pair,
+):
+    engine, first_id, second_id, first_code, second_code = (
+        deletion_referral_pair
+    )
+
+    barrier = Barrier(2, timeout=10)
+
+    def attempt(pair):
+        uid, code = pair
+
+        with Session(engine) as db:
+            bound_referral_transaction(db)
+
+            barrier.wait()
+
+            result = referral_service.claim_referral(
+                db, uid, code
+            )
+
+            referral_id = result.id
+
+            db.commit()
+
+            return referral_id
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(
+            executor.map(
+                attempt,
+                [
+                    (first_id, second_code),
+                    (second_id, first_code),
+                ],
+            )
+        )
+
+    assert len(set(results)) == 2
+
+    with Session(engine) as db:
+        first = db.get(Referral, results[0])
+        second = db.get(Referral, results[1])
+
+        assert first.referrer_user_id == second_id
+        assert first.referred_user_id == first_id
+
+        assert second.referrer_user_id == first_id
+        assert second.referred_user_id == second_id
+
+
+def test_deletion_referral_race_claim_rolls_back(
+    deletion_referral_pair,
+):
+    engine, owner_id, claimant_id, code, _ = (
+        deletion_referral_pair
+    )
+
+    with Session(engine) as first, Session(engine) as second:
+        referral_service.claim_referral(
+            first, claimant_id, code
+        )
+
+        attempt_locked_referral_deletion(second, owner_id)
+
+        first.rollback()
+
+        request_referral_account_deletion(second, owner_id)
+        second.commit()
+
+        assert second.get(User, owner_id).is_deletion_requested
+
+        assert second.scalar(
+            select(Referral).where(
+                Referral.referred_user_id == claimant_id
+            )
+        ) is None
+
+        assert second.get(
+            User, claimant_id
+        ).referral_claim_expires_at is not None

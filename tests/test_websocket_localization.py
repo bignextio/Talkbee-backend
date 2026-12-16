@@ -1,4 +1,4 @@
-﻿
+
 """Tests for multilingual Host Presence WebSocket responses."""
 from threading import Event
 import asyncio
@@ -74,7 +74,7 @@ def websocket_environment(monkeypatch):
 
     presence = SimpleNamespace(
         consume_websocket_ticket=AsyncMock(
-            return_value=user_id
+            return_value=(user_id, None)
         ),
         subscribe_host_events=AsyncMock(
             return_value=pubsub
@@ -103,7 +103,7 @@ def websocket_environment(monkeypatch):
     monkeypatch.setattr(
         host_presence,
         "_active_host_ids",
-        lambda requested_user_id: (
+        lambda requested_user_id, tokens_invalidated_at: (
             host_id,
             user_id,
         ),
@@ -283,7 +283,7 @@ def test_inactive_host_localization(
 ):
     env = websocket_environment
 
-    def inactive_host(user_id):
+    def inactive_host(user_id, tokens_invalidated_at):
         raise PermissionError("Inactive host")
 
     monkeypatch.setattr(
@@ -315,7 +315,7 @@ def test_authentication_failure_localization(
 ):
     env = websocket_environment
 
-    def authentication_failure(user_id):
+    def authentication_failure(user_id, tokens_invalidated_at):
         raise RuntimeError("Internal database error")
 
     monkeypatch.setattr(

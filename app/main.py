@@ -47,12 +47,16 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.referrals import router as referrals_router
+from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
+from app.core.sensitive_response_middleware import (
+    SensitiveResponseMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +132,17 @@ app = FastAPI(
         {"name": "Admin Reports", "description": "Administrator report investigation, moderation and audit history."},
         {
        "name": "Warnings",
-        "description": "Retrieve warnings issued to the authenticated account.",
-},
+        "description": "Retrieve warnings issued to the authenticated account."},
+        {
+            "name": "Account Deletion",
+            "description": (
+                "Send an email OTP, verify the six-digit code, then submit the "
+                "single-use authorization with the deletion request. "
+                "Check deletion status or recover the account before the "
+                "30-day UTC deadline. Finalization performs soft deletion."
+            ),
+        },
+
     ],
     docs_url=None,
     redoc_url=None,
@@ -206,6 +219,9 @@ app.add_exception_handler(
 )
 
 
+# CORS must wrap sanitized errors so allowed clients can read them.
+app.add_middleware(SensitiveResponseMiddleware)
+
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
@@ -236,6 +252,8 @@ app.add_middleware(
 )
 
 
+
+
 # Register API Routers
 app.include_router(auth_router)
 app.include_router(admin_router)
@@ -250,6 +268,7 @@ app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
 app.include_router(referrals_router)
+app.include_router(account_deletion_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)

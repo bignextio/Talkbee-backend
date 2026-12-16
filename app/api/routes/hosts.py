@@ -414,7 +414,15 @@ def get_host_by_id(
 ):
     """Retrieve public details for a Host by its ID."""
 
-    host = db.get(Host, host_id)
+    host = db.scalar(
+        select(Host)
+        .join(User, User.id == Host.user_id)
+        .where(
+            Host.id == host_id,
+            User.is_deletion_requested.is_(False),
+            User.deleted_at.is_(None),
+        )
+    )
 
     if host is None or _owner_deleted(db, host):
         raise LocalizedHTTPException(

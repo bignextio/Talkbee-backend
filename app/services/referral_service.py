@@ -12,6 +12,10 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.account_status import (
+    is_account_pending_deletion,
+    is_account_deleted,
+)
 from app.models.call import Call
 from app.models.referral import Referral, ReferralCode, ReferralReward
 from app.models.user import User
@@ -36,7 +40,11 @@ def referral_link(code: str) -> str:
 
 def active_code(db: Session, code: str) -> ReferralCode | None:
     return db.scalar(select(ReferralCode).join(User, User.id == ReferralCode.user_id).where(
-        ReferralCode.referral_code == code, ReferralCode.is_active.is_(True), User.is_active.is_(True),
+        ReferralCode.referral_code == code,
+        ReferralCode.is_active.is_(True),
+        User.is_active.is_(True),
+        User.is_deletion_requested.is_(False),
+        User.deleted_at.is_(None),
     ))
 
 
@@ -45,14 +53,41 @@ def claim_referral(
     user_id: UUID,
     code: str,
 ) -> Referral:
-    # Serialize claims for the same new account.
-    user = db.scalar(
-        select(User)
-        .where(User.id == user_id)
-        .with_for_update()
+    # Identify the code owner before acquiring participant locks.
+    owner_id = db.scalar(
+        select(ReferralCode.user_id).where(
+            ReferralCode.referral_code == code
+        )
     )
 
-    if user is None or not user.is_active:
+    participant_ids = {user_id}
+
+    if owner_id is not None:
+        participant_ids.add(owner_id)
+
+    # Lock both participants in deterministic order.
+    # Account deletion uses the same user row locks.
+    locked_users = {}
+
+    for participant_id in sorted(participant_ids, key=str):
+        participant = db.scalar(
+            select(User)
+            .where(User.id == participant_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+        if participant is not None:
+            locked_users[participant_id] = participant
+
+    user = locked_users.get(user_id)
+
+    if (
+        user is None
+        or not user.is_active
+        or is_account_pending_deletion(user)
+        or is_account_deleted(user)
+    ):
         raise LocalizedHTTPException(
             403,
             "referral.claim_active_account_required",
@@ -79,9 +114,14 @@ def claim_referral(
             "referral.claim_window_expired",
         )
 
+    # Recheck code eligibility after acquiring user locks.
     owner = active_code(db, code)
 
-    if owner is None:
+    if (
+        owner is None
+        or owner.user_id != owner_id
+        or owner.user_id not in locked_users
+    ):
         raise LocalizedHTTPException(
             404,
             "referral.claim_invalid_code",

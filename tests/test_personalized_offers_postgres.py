@@ -622,3 +622,51 @@ def test_admin_preview_and_manual_generation(world):
     assert generated["generated"] is True and generated["offer"]["target_rule"] == "low_balance"
     again = w.client.post(f"/api/v1/admin/offers/users/{user.id}/generate", headers=root).json()
     assert again["generated"] is False and again["skipped_reason"] == "active_offer_limit"
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_deletion_blocks_offers_and_recovery_restores_access(world, razorpay, deleted):
+    from app.core.recovery_security import create_recovery_token
+    from app.services.personalized_offer_service import eligible_user_ids
+
+    w = world
+    root = w.admin()
+    user = w.low_balance_user()
+    user.languages = ["ml", "hi"]
+    user.preferred_language = "ta"
+    offer = w.generate(user).offer
+    detail = f"/api/v1/wallet/offers/{offer.id}"
+    admin = f"/api/v1/admin/offers/users/{user.id}"
+    requested = datetime.now(timezone.utc) - timedelta(minutes=2)
+    if deleted:
+        user.is_active = False
+        user.deleted_at = requested
+    else:
+        user.is_deletion_requested = True
+        user.deletion_requested_at = requested
+        user.scheduled_deletion_at = requested + timedelta(days=30)
+        user.deletion_reason = "privacy_concern"
+    user.tokens_invalidated_at = requested
+    w.db.commit()
+
+    assert user.id not in eligible_user_ids(w.db, None, 1000, NOW)
+    assert offer_worker.run_generation_pass(batch_size=2)["errors"] == 0
+    assert w.client.get(admin + "/preview", headers=root).status_code == 404
+    result = w.client.post(admin + "/generate", headers=root).json()
+    assert not result["generated"] and result["skipped_reason"] == "account_unavailable"
+    headers = w.headers(user)
+    assert w.client.get(detail, headers=headers).status_code in (401, 403)
+    assert w.client.post(detail + "/purchase", headers=headers).status_code in (401, 403)
+    assert razorpay == []
+    if deleted:
+        return
+
+    token = create_recovery_token(user.id, requested)
+    response = w.client.post("/api/v1/account/cancel-deletion", json={"recovery_token": token})
+    assert response.status_code == 200
+    w.db.refresh(user)
+    assert user.languages == ["ml", "hi"] and user.preferred_language == "ta"
+    assert user.id in eligible_user_ids(w.db, None, 1000, NOW)
+    assert w.client.get(admin + "/preview", headers=root).status_code == 200
+    assert w.generate(user).skipped_reason == "active_offer_limit"
+    assert w.client.get(detail, headers=w.headers(user)).status_code == 200

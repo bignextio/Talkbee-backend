@@ -526,6 +526,8 @@ def test_refresh_rejects_suspended_user(
     db.get.assert_called_once_with(
         User,
         user.id,
+        with_for_update=True,
+        populate_existing=True,
     )
 
     revoke.assert_not_called()

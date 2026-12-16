@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<p style="margin:0 0 24px;color:#C9BCD6;font-size:16px;line-height:1.7;text-align:center;">
+    {{ introduction }}
+</p>
+
+<table role="presentation"
+       width="100%"
+       cellpadding="0"
+       cellspacing="0"
+       bgcolor="#2A1A36"
+       style="background-color:#2A1A36;border:1px solid #3A2748;border-radius:12px;">
+
+    <tr>
+        <td align="center"
+            style="padding:24px 12px;">
+
+            <p style="margin:0 0 14px;color:#C9BCD6;font-size:14px;">
+                {{ code_label }}
+            </p>
+
+            <p style="margin:0 0 14px;color:#FFF1E6;font-family:monospace;font-size:34px;font-weight:bold;letter-spacing:6px;">
+                {{ otp }}
+            </p>
+
+            <p style="margin:0;color:#F59E4B;font-size:14px;line-height:1.6;">
+                {{ expiry_message }}
+            </p>
+
+        </td>
+    </tr>
+
+</table>
+
+<p style="margin:24px 0 0;color:#C9BCD6;font-size:14px;line-height:1.7;">
+    {{ security_message }}
+</p>
+
+<p style="margin:16px 0 0;color:#C9BCD6;font-size:14px;line-height:1.7;">
+    {{ ignore_message }}
+</p>
+
+{% endblock %}
