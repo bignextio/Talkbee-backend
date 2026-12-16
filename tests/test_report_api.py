@@ -38,6 +38,11 @@ def context(monkeypatch):
         is_active=True,
         suspended_until=None,
         role="user",
+        is_deletion_requested=False,
+        deletion_requested_at=None,
+        scheduled_deletion_at=None,
+        deleted_at=None,
+        tokens_invalidated_at=None,
     )
 
     reported_user = SimpleNamespace(
@@ -46,6 +51,11 @@ def context(monkeypatch):
         is_active=True,
         suspended_until=None,
         role="user",
+        is_deletion_requested=False,
+        deletion_requested_at=None,
+        scheduled_deletion_at=None,
+        deleted_at=None,
+        tokens_invalidated_at=None,
     )
     now = datetime.now(timezone.utc)
 

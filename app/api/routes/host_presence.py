@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections import deque
+from datetime import datetime
 from typing import Annotated, Literal, Union
 from uuid import UUID, uuid4
 
@@ -28,7 +29,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.account_status import is_account_suspended
+from app.core.account_status import (
+    is_account_suspended,
+    is_account_pending_deletion,
+    is_account_deleted,
+)
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.dependencies import get_current_user, get_presence_service
@@ -119,14 +124,25 @@ class SuspendedHostError(PermissionError):
     """The host account is temporarily suspended."""
 
 
-def _active_host_ids(user_id: UUID) -> tuple[UUID, UUID]:
+def _active_host_ids(
+    user_id: UUID,
+    tokens_invalidated_at: datetime | None = None,
+) -> tuple[UUID, UUID]:
     """Load the authenticated user and active host in a worker thread."""
 
     with SessionLocal() as db:
         user = db.get(User, user_id)
 
-        if user is None or not user.is_active:
+        if (
+            user is None
+            or not user.is_active
+            or is_account_pending_deletion(user)
+            or is_account_deleted(user)
+        ):
             raise PermissionError("Account is not active")
+
+        if user.tokens_invalidated_at != tokens_invalidated_at:
+            raise PermissionError("Authentication has been invalidated")
 
         # BIGNEXT-35: Temporary suspension enforcement
         if is_account_suspended(user):
@@ -194,10 +210,16 @@ async def create_host_websocket_ticket(
 ) -> HostWebSocketTicketResponse:
     """Issue a short-lived, single-use ticket for the host WebSocket."""
 
-    await run_in_threadpool(_owned_host, db, current_user.id)
+    user_id = current_user.id
+    tokens_invalidated_at = current_user.tokens_invalidated_at
+
+    await run_in_threadpool(_owned_host, db, user_id)
 
     try:
-        ticket = await presence.create_websocket_ticket(current_user.id)
+        ticket = await presence.create_websocket_ticket(
+            user_id,
+            tokens_invalidated_at=tokens_invalidated_at,
+        )
     except PresenceStorageUnavailable as exc:
         _raise_presence_http_error(exc)
 
@@ -397,6 +419,7 @@ async def _validate_connected_host(
     host_id: UUID,
     user_id: UUID,
     language: str,
+    tokens_invalidated_at: datetime | None,
 ) -> bool:
     """Revalidate account access for an existing WebSocket."""
 
@@ -404,6 +427,7 @@ async def _validate_connected_host(
         active_host_id, _ = await run_in_threadpool(
             _active_host_ids,
             user_id,
+            tokens_invalidated_at,
         )
 
         if active_host_id != host_id:
@@ -468,7 +492,7 @@ async def host_presence_websocket(
         return
 
     try:
-        user_id = await presence.consume_websocket_ticket(ticket)
+        ticket_data = await presence.consume_websocket_ticket(ticket)
     except PresenceStorageUnavailable:
         await _close_socket(
             websocket,
@@ -480,7 +504,7 @@ async def host_presence_websocket(
         )
         return
 
-    if user_id is None:
+    if ticket_data is None:
         await _close_socket(
             websocket,
             4401,
@@ -491,10 +515,13 @@ async def host_presence_websocket(
         )
         return
 
+    user_id, tokens_invalidated_at = ticket_data
+
     try:
         host_id, user_id = await run_in_threadpool(
             _active_host_ids,
             user_id,
+            tokens_invalidated_at,
         )
     except SuspendedHostError:
         await _close_socket(
@@ -573,6 +600,7 @@ async def host_presence_websocket(
                     host_id,
                     user_id,
                     language,
+                    tokens_invalidated_at,
                 ):
                     break
 
@@ -619,6 +647,7 @@ async def host_presence_websocket(
                         host_id,
                         user_id,
                         language,
+                        tokens_invalidated_at,
                     ):
                         break
 
@@ -734,6 +763,7 @@ async def host_presence_websocket(
                 host_id,
                 user_id,
                 language,
+                tokens_invalidated_at,
             ):
                 break
 

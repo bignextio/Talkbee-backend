@@ -96,7 +96,7 @@ def test_unauthorized_localization(
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
+        "decode_access_token_claims",
         decoder,
     )
 
@@ -141,8 +141,8 @@ def test_current_user_account_localization(
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
-        Mock(return_value=user_id),
+        "decode_access_token_claims",
+        Mock(return_value={"sub": str(user_id), "iat": 0}),
     )
 
     if scenario == "missing_user":
@@ -151,6 +151,10 @@ def test_current_user_account_localization(
         db.get.return_value = SimpleNamespace(
             id=user_id,
             is_active=False,
+            is_deletion_requested=False,
+            deleted_at=None,
+            scheduled_deletion_at=None,
+            tokens_invalidated_at=None,
         )
 
     response = client.get(
@@ -207,14 +211,18 @@ def test_profile_response_localization(
         name="Test User",
         profile_picture=None,
         is_active=scenario != "inactive_user",
+        is_deletion_requested=False,
+        deleted_at=None,
+        scheduled_deletion_at=None,
+        tokens_invalidated_at=None,
         suspended_until=None,
         created_at=datetime.now(timezone.utc),
     )
 
     monkeypatch.setattr(
         dependencies,
-        "decode_access_token",
-        Mock(return_value=user_id),
+        "decode_access_token_claims",
+        Mock(return_value={"sub": str(user_id), "iat": 0}),
     )
 
     db.get.return_value = (

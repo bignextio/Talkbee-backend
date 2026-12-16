@@ -21,8 +21,25 @@ def postgres_engine():
     if not database_url:
         pytest.skip("I18N_TEST_DATABASE_URL is not configured")
 
-    if make_url(database_url).database != "talkbee_i18n_test":
-        pytest.fail("Integration tests require talkbee_i18n_test")
+    url = make_url(database_url)
+
+    allowed_databases = {
+        "talkbee_i18n_test",
+        "talkbee_i18n_account_deletion_test",
+        "talkbee_account_deletion_test",
+    }
+
+    if (
+        url.get_backend_name() != "postgresql"
+        or url.host not in {"localhost", "127.0.0.1"}
+        or url.port != 5432
+        or url.database not in allowed_databases
+        or url.query
+    ):
+        pytest.fail(
+            "Integration tests require an approved local "
+            "localization test database"
+        )
 
     engine = create_engine(database_url)
 
@@ -32,7 +49,7 @@ def postgres_engine():
                 text("SELECT current_database()")
             ).scalar()
 
-            assert database_name == "talkbee_i18n_test"
+            assert database_name == url.database
 
         yield engine
 

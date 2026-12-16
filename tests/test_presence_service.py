@@ -1,6 +1,8 @@
 """Mock-based tests for host presence Redis behavior."""
 
 import asyncio
+import json
+from datetime import datetime, timezone
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -187,15 +189,18 @@ def test_stale_reservation_release_cannot_change_newer_reservation(fake_redis):
 def test_ticket_is_random_single_use_and_bound_to_user(fake_redis):
     service = PresenceService(fake_redis, ticket_ttl_seconds=30)
     user_id = uuid4()
-    ticket = run(service.create_websocket_ticket(user_id))
+    ticket = run(service.create_websocket_ticket(user_id, tokens_invalidated_at=None))
     key, value = fake_redis.set.call_args.args
     assert key.startswith("talkbee:presence:ws-ticket:")
-    assert value == str(user_id)
+    assert json.loads(value) == {
+        "user_id": str(user_id),
+        "tokens_invalidated_at": None,
+    }
     assert fake_redis.set.call_args.kwargs == {"ex": 30, "nx": True}
     assert len(ticket) >= 40
 
-    fake_redis.eval.return_value = str(user_id)
-    assert run(service.consume_websocket_ticket(ticket)) == user_id
+    fake_redis.eval.return_value = value
+    assert run(service.consume_websocket_ticket(ticket)) == (user_id, None)
     fake_redis.eval.return_value = None
     assert run(service.consume_websocket_ticket(ticket)) is None
 
@@ -214,7 +219,13 @@ def presence_api():
     from app.core.dependencies import get_current_user, get_presence_service
     from app.main import app
 
-    user = SimpleNamespace(id=uuid4(), is_active=True)
+    user = SimpleNamespace(
+        id=uuid4(),
+        is_active=True,
+        tokens_invalidated_at=None,
+        is_deletion_requested=False,
+        deleted_at=None,
+    )
     host = SimpleNamespace(id=uuid4(), is_active=True)
     db = MagicMock()
     db.scalar.return_value = host
@@ -335,3 +346,78 @@ def test_lifespan_closes_livekit_when_redis_startup_fails(monkeypatch):
     manager.close.assert_awaited_once()
     livekit.aclose.assert_awaited_once()
 
+def test_deletion_ticket_cutoff_round_trip(fake_redis):
+    service = PresenceService(fake_redis)
+    user_id = uuid4()
+    cutoff = datetime.now(timezone.utc)
+
+    ticket = run(
+        service.create_websocket_ticket(
+            user_id,
+            tokens_invalidated_at=cutoff,
+        )
+    )
+
+    _, value = fake_redis.set.call_args.args
+
+    assert json.loads(value) == {
+        "user_id": str(user_id),
+        "tokens_invalidated_at": cutoff.isoformat(),
+    }
+
+    fake_redis.eval.return_value = value
+
+    assert run(
+        service.consume_websocket_ticket(ticket)
+    ) == (user_id, cutoff)
+
+
+def test_deletion_ticket_legacy_format_rejected(fake_redis):
+    service = PresenceService(fake_redis)
+
+    fake_redis.eval.return_value = str(uuid4())
+
+    assert run(
+        service.consume_websocket_ticket("a" * 64)
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "not-json",
+        "null",
+        "[]",
+        "{}",
+        '{"user_id":"invalid","tokens_invalidated_at":null}',
+        '{"user_id":null,"tokens_invalidated_at":null}',
+        '{"user_id":"invalid","tokens_invalidated_at":123}',
+        json.dumps({
+            "user_id": str(uuid4()),
+            "tokens_invalidated_at": "2026-12-14T10:00:00",
+        }),
+        json.dumps({
+            "user_id": str(uuid4()),
+            "tokens_invalidated_at": "invalid",
+        }),
+        json.dumps({
+            "user_id": str(uuid4()),
+        }),
+        json.dumps({
+            "user_id": str(uuid4()),
+            "tokens_invalidated_at": None,
+            "unexpected": True,
+        }),
+    ],
+)
+def test_deletion_ticket_malformed_payload_rejected(
+    fake_redis,
+    payload,
+):
+    service = PresenceService(fake_redis)
+
+    fake_redis.eval.return_value = payload
+
+    assert run(
+        service.consume_websocket_ticket("a" * 64)
+    ) is None
