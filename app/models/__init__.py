@@ -1,4 +1,5 @@
 from app.models.user import User
+from app.models.account_deletion import AccountDeletionEvent, AccountDeletionOtp, AccountDeletionRateHit
 from app.models.language import Language
 from app.models.host import Host
 from app.models.admin_user import AdminUser
@@ -33,6 +34,7 @@ from app.models.report_moderation_action import (
 )
 
 __all__ = [
+    "AccountDeletionEvent", "AccountDeletionOtp", "AccountDeletionRateHit",
     "ReferralCode", "Referral", "ReferralReward",
     "User",
     "Language",
