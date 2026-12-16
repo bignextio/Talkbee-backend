@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     RAZORPAY_WEBHOOK_SECRET: str = ""
     RAZORPAY_API_BASE_URL: str = "https://api.razorpay.com/v1"
     RAZORPAY_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
+    OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
+    OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
 
     model_config = SettingsConfigDict(
         env_file=".env",
