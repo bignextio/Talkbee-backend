@@ -5,6 +5,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -350,3 +351,20 @@ def test_cors_allows_the_website_only_on_these_paths():
     assert "access-control-allow-credentials" not in allowed.headers
     assert other_origin.status_code == 400
     assert other_path.headers.get("access-control-allow-origin") != "https://emotalker.com"
+
+
+def test_otp_dependency_plaintext_private_redis_requires_opt_in(monkeypatch):
+    from app.core import account_deletion_otp_dependencies as deps
+    from app.core.exceptions import LocalizedHTTPException
+
+    monkeypatch.setattr(deps.settings, "ACCOUNT_DELETION_OTP_SECRET", SecretStr("ab" * 32))
+    monkeypatch.setattr(deps.settings, "REDIS_URL", "redis://redis-internal:6379/0")
+
+    monkeypatch.setattr(deps.settings, "ACCOUNT_DELETION_ALLOW_PLAINTEXT_REDIS", False)
+    with pytest.raises(LocalizedHTTPException):
+        next(deps.get_account_deletion_otp_service())
+
+    monkeypatch.setattr(deps.settings, "ACCOUNT_DELETION_ALLOW_PLAINTEXT_REDIS", True)
+    services = deps.get_account_deletion_otp_service()
+    assert next(services) is not None
+    services.close()
