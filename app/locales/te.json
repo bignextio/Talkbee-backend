@@ -270,7 +270,5 @@
     "offers.rule.first_purchase.title": "బోనస్‌తో మీ మొదటి రీఛార్జ్",
     "offers.rule.first_purchase.description": "మొదటి రీఛార్జ్‌పై {bonus_percentage}% అదనపు కాయిన్‌లతో {package_name} పొందండి: మొత్తం {total_coins} కాయిన్‌లు.",
     "offers.discount_only.description": "{discount_percentage}% తక్కువకు {package_name} పొందండి: {total_coins} కాయిన్‌లు.",
-    "offers.bonus_discount.description": "{discount_percentage}% తక్కువకు {package_name}, అదనంగా {bonus_coins} బోనస్ కాయిన్‌లు: మొత్తం {total_coins} కాయిన్‌లు.",
-    "account.deleted": "మీ ఖాతా తొలగించబడింది",
-    "account.deletion_failed": "ఇప్పుడు మీ ఖాతాను తొలగించలేకపోయాము. దయచేసి మళ్లీ ప్రయత్నించండి."
+    "offers.bonus_discount.description": "{discount_percentage}% తక్కువకు {package_name}, అదనంగా {bonus_coins} బోనస్ కాయిన్‌లు: మొత్తం {total_coins} కాయిన్‌లు."
 }

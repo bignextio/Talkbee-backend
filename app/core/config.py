@@ -38,52 +38,7 @@ class Settings(BaseSettings):
     RAZORPAY_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
     OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
     OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
-    # Account deletion from https://emotalker.com/delete-account.html
-    ACCOUNT_DELETION_OTP_SECRET: str = ""
-    ACCOUNT_DELETION_OTP_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
-    ACCOUNT_DELETION_OTP_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=10)
-    ACCOUNT_DELETION_RESEND_AFTER_SECONDS: int = Field(default=60, ge=10, le=900)
-    ACCOUNT_DELETION_REQUESTS_PER_EMAIL_HOUR: int = Field(default=3, ge=1)
-    ACCOUNT_DELETION_REQUESTS_PER_IP_HOUR: int = Field(default=10, ge=1)
-    ACCOUNT_DELETION_CONFIRMS_PER_IP_HOUR: int = Field(default=20, ge=1)
-    ACCOUNT_DELETION_RETENTION_DAYS: int = Field(default=1095, ge=180)
-    ACCOUNT_DELETION_TRUSTED_PROXIES: str = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32"
-    ACCOUNT_DELETION_ALLOWED_ORIGINS: str = "https://emotalker.com,https://www.emotalker.com"
-    # Transactional email through Resend (https://resend.com)
-    RESEND_API_KEY: str = ""
-    RESEND_API_URL: str = "https://api.resend.com/emails"
-    MAIL_FROM: str = "EmoTalker <no-reply@emotalker.com>"
-    MAIL_REPLY_TO: str = "info@bignext.io"
 
-    # Account deletion (website email-OTP flow and in-app deletion).
-    # Without ACCOUNT_DELETION_OTP_SECRET the website flow answers 503.
-    ACCOUNT_DELETION_OTP_SECRET: str = ""
-    # Key for the long-lived hashes of deleted emails (banned-user checks).
-    # Must never change once set; falls back to the OTP secret when empty.
-    ACCOUNT_DELETION_IDENTIFIER_SECRET: str = ""
-    ACCOUNT_DELETION_OTP_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
-    ACCOUNT_DELETION_RETENTION_YEARS: int = Field(default=3, ge=1, le=20)
-    FINANCIAL_RETENTION_YEARS: int = Field(default=8, ge=1, le=20)
-    ACCOUNT_DELETION_ALLOWED_ORIGINS: list[str] = [
-        "https://emotalker.com",
-        "https://www.emotalker.com",
-    ]
-    # Proxies whose X-Forwarded-For is trusted (IPs or CIDRs).
-    TRUSTED_PROXIES: list[str] = []
-    # Optional Cloudflare Turnstile check on the code request.
-    TURNSTILE_SECRET: str = ""
-    ACCOUNT_PURGE_POLL_SECONDS: int = Field(default=86400, ge=60)
-
-    # Outgoing email (plain SMTP; nothing is sent when SMTP_HOST is empty).
-    SMTP_HOST: str = ""
-    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
-    SMTP_USERNAME: str = ""
-    SMTP_PASSWORD: str = ""
-    SMTP_STARTTLS: bool = True
-    SMTP_USE_SSL: bool = False
-    SMTP_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
-    EMAIL_FROM: str = "EmoTalker <no-reply@emotalker.com>"
-    SUPPORT_EMAIL: str = "info@bignext.io"
     # Account deletion email notification configuration.
     ACCOUNT_DELETION_EMAIL_ENABLED: bool = False
     ACCOUNT_DELETION_EMAIL_REMINDERS_ENABLED: bool = False
@@ -116,11 +71,19 @@ class Settings(BaseSettings):
     RESEND_API_KEY: SecretStr = Field(
         default_factory=lambda: SecretStr("")
     )
-    RESEND_FROM_EMAIL: str = ""
-    RESEND_FROM_NAME: str = "Emotalker"
+    RESEND_FROM_EMAIL: str = "no-reply@emotalker.com"
+    RESEND_FROM_NAME: str = "EmoTalker"
     RESEND_TIMEOUT_SECONDS: float = Field(
         default=10, gt=0, le=60
     )
+
+    # Website account deletion (/api/v1/account-deletion). Comma-separated.
+    ACCOUNT_DELETION_ALLOWED_ORIGINS: str = (
+        "https://emotalker.com,https://www.emotalker.com"
+    )
+    # Proxies whose X-Forwarded-For is trusted for the per-IP limits,
+    # as IPs or CIDRs. Empty: the connecting address is used.
+    ACCOUNT_DELETION_TRUSTED_PROXIES: str = ""
 
     # SMTP email configuration.
     SMTP_ENABLED: bool = False
@@ -137,6 +100,22 @@ class Settings(BaseSettings):
     SMTP_TIMEOUT_SECONDS: float = Field(
         default=10, gt=0, le=60
     )
+
+    @property
+    def account_deletion_allowed_origins(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.ACCOUNT_DELETION_ALLOWED_ORIGINS.split(",")
+            if origin.strip()
+        ]
+
+    @property
+    def account_deletion_trusted_proxies(self) -> list[str]:
+        return [
+            proxy.strip()
+            for proxy in self.ACCOUNT_DELETION_TRUSTED_PROXIES.split(",")
+            if proxy.strip()
+        ]
 
     @model_validator(mode="after")
     def validate_account_deletion_email_schedule(self):
