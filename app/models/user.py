@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, Index, String, func, text
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -37,6 +38,17 @@ class User(Base):
             "role IN ('user', 'admin')",
             name="ck_users_valid_role",
         ),
+        CheckConstraint(
+            "deletion_source IS NULL OR deletion_source IN ('web_otp', 'in_app', 'admin')",
+            name="ck_users_deletion_source",
+        ),
+        CheckConstraint(
+            "deleted_at IS NULL OR (is_active = false AND purge_after IS NOT NULL)",
+            name="ck_users_deleted_inactive",
+        ),
+        Index(
+            "ix_users_purge_due", "purge_after",
+            postgresql_where=text("deleted_at IS NOT NULL AND purged_at IS NULL"),
 
         # Ensure pending deletion requests contain valid data
         CheckConstraint(
@@ -214,6 +226,19 @@ class User(Base):
         server_default=text("'[]'"),
     )
 
+    # Account deletion: the account is deactivated and hidden at deleted_at,
+    # and anonymised by the purge job after purge_after (unless legal_hold).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deletion_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # HMAC of the email the account had; flags returning banned users.
+    deleted_email_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # Whether the account was deactivated or suspended when it was deleted.
+    restricted_at_deletion: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
     # ==================================================
     # Timestamps
     # ==================================================

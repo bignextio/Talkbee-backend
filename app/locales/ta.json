@@ -270,5 +270,7 @@
     "offers.rule.first_purchase.title": "போனஸுடன் உங்கள் முதல் ரீசார்ஜ்",
     "offers.rule.first_purchase.description": "முதல் ரீசார்ஜில் {bonus_percentage}% கூடுதல் நாணயங்களுடன் {package_name} பெறுங்கள்: மொத்தம் {total_coins} நாணயங்கள்.",
     "offers.discount_only.description": "{discount_percentage}% குறைவாக {package_name} பெறுங்கள்: {total_coins} நாணயங்கள்.",
-    "offers.bonus_discount.description": "{discount_percentage}% குறைவாக {package_name}, கூடுதலாக {bonus_coins} போனஸ் நாணயங்கள்: மொத்தம் {total_coins} நாணயங்கள்."
+    "offers.bonus_discount.description": "{discount_percentage}% குறைவாக {package_name}, கூடுதலாக {bonus_coins} போனஸ் நாணயங்கள்: மொத்தம் {total_coins} நாணயங்கள்.",
+    "account.deleted": "உங்கள் கணக்கு நீக்கப்பட்டது",
+    "account.deletion_failed": "இப்போது உங்கள் கணக்கை நீக்க முடியவில்லை. மீண்டும் முயலவும்."
 }

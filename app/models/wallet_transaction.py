@@ -12,10 +12,10 @@ from app.core.database import Base
 class WalletTransaction(Base):
     __tablename__ = "wallet_transactions"
     __table_args__ = (
-        CheckConstraint("transaction_type IN ('debit','credit','refund','purchase')", name="ck_wallet_transactions_type"),
+        CheckConstraint("transaction_type IN ('debit','credit','refund','purchase','forfeit_on_deletion')", name="ck_wallet_transactions_type"),
         CheckConstraint("amount_coins > 0", name="ck_wallet_transactions_amount_positive"),
         CheckConstraint("balance_before >= 0 AND balance_after >= 0", name="ck_wallet_transactions_balances_nonnegative"),
-        CheckConstraint("(transaction_type = 'debit' AND balance_after = balance_before - amount_coins) OR (transaction_type <> 'debit' AND balance_after = balance_before + amount_coins)", name="ck_wallet_transactions_balance_delta"),
+        CheckConstraint("(transaction_type IN ('debit','forfeit_on_deletion') AND balance_after = balance_before - amount_coins) OR (transaction_type NOT IN ('debit','forfeit_on_deletion') AND balance_after = balance_before + amount_coins)", name="ck_wallet_transactions_balance_delta"),
         UniqueConstraint("idempotency_key", name="uq_wallet_transactions_idempotency_key"),
         Index("ix_wallet_transactions_user_created", "user_id", "created_at"),
         Index("ix_wallet_transactions_call_id", "call_id"),
