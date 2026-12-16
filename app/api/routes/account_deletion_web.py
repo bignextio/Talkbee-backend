@@ -204,10 +204,15 @@ def _send_code(email: str) -> None:
     try:
         user = _find_user(db, email)
         if user is None:
+            # WARNING so it shows in the API process, which only prints warnings.
+            logger.warning(
+                "Account deletion code not sent to %s: no single active account with this email",
+                mask_email(email),
+            )
             return
         services = get_account_deletion_otp_service()
         next(services).send_otp(user=user, submitted_email=email)
-        logger.info("Account deletion code sent to %s", mask_email(email))
+        logger.warning("Account deletion code sent to %s", mask_email(email))
     except Exception as exc:
         # The website reply is already sent; never surface the reason.
         logger.warning(
