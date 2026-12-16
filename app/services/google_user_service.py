@@ -60,6 +60,13 @@ def get_or_create_google_user(
     if existing_email_user is not None:
         raise GoogleAccountConflictError()
 
+    # A deleted account frees its email for a new sign-up, except when it
+    # was banned or suspended at the time: deleting must not lift a ban.
+    from app.services.account_deletion_service import is_banned_returning_email
+
+    if is_banned_returning_email(db, email):
+        raise InactiveUserError()
+
     # Step 3: Create the new user.
     user = User(
         google_id=google_id,

@@ -7,6 +7,10 @@ from app.core.exceptions import LocalizedHTTPException
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes.warnings import router as warnings_router
+from app.api.routes.account_deletion import PUBLIC_PREFIX as ACCOUNT_DELETION_PREFIX
+from app.api.routes.account_deletion import router as account_deletion_router
+from app.core.config import settings
+from app.core.scoped_cors import PathScopedCORSMiddleware
 from fastapi import Depends, FastAPI, Request
 from app.core.localization import get_request_language, translate
 from fastapi.openapi.utils import get_openapi
@@ -116,6 +120,7 @@ app = FastAPI(
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
+        {"name": "Account Deletion", "description": "Delete an account from the EmoTalker website (email code, no sign-in) or from the app. Accounts are deactivated and hidden, then anonymised after the retention period."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -218,6 +223,18 @@ app.add_middleware(
     expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
 
+# The public account deletion endpoints are called from the EmoTalker
+# website. Added last, so it runs before the app-wide policy above.
+app.add_middleware(
+    PathScopedCORSMiddleware,
+    prefix=ACCOUNT_DELETION_PREFIX,
+    allow_origins=settings.ACCOUNT_DELETION_ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+    expose_headers=["Retry-After"],
+)
+
 
 # Register API Routers
 app.include_router(auth_router)
@@ -238,6 +255,7 @@ app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
+app.include_router(account_deletion_router)
 
 
 # OAuth2 Redirect

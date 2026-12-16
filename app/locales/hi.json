@@ -228,5 +228,7 @@
     "offers.rule.first_purchase.title": "बोनस के साथ आपका पहला रिचार्ज",
     "offers.rule.first_purchase.description": "पहले रिचार्ज पर {bonus_percentage}% अतिरिक्त कॉइन के साथ {package_name} पाएँ: कुल {total_coins} कॉइन।",
     "offers.discount_only.description": "{discount_percentage}% कम में {package_name} पाएँ: {total_coins} कॉइन।",
-    "offers.bonus_discount.description": "{discount_percentage}% कम में {package_name}, साथ में {bonus_coins} बोनस कॉइन: कुल {total_coins} कॉइन।"
+    "offers.bonus_discount.description": "{discount_percentage}% कम में {package_name}, साथ में {bonus_coins} बोनस कॉइन: कुल {total_coins} कॉइन।",
+    "account.deleted": "आपका खाता हटा दिया गया है",
+    "account.deletion_failed": "अभी आपका खाता हटाया नहीं जा सका। कृपया फिर से कोशिश करें।"
 }

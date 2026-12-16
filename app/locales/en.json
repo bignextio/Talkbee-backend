@@ -228,5 +228,7 @@
     "offers.rule.first_purchase.title": "Your first recharge, with a bonus",
     "offers.rule.first_purchase.description": "Get {package_name} with {bonus_percentage}% extra coins on your first recharge: {total_coins} coins in total.",
     "offers.discount_only.description": "Get {package_name} for {discount_percentage}% less: {total_coins} coins.",
-    "offers.bonus_discount.description": "Get {package_name} for {discount_percentage}% less, plus {bonus_coins} bonus coins: {total_coins} coins in total."
+    "offers.bonus_discount.description": "Get {package_name} for {discount_percentage}% less, plus {bonus_coins} bonus coins: {total_coins} coins in total.",
+    "account.deleted": "Your account has been deleted",
+    "account.deletion_failed": "We couldn't delete your account right now. Please try again."
 }

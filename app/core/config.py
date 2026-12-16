@@ -37,6 +37,36 @@ class Settings(BaseSettings):
     OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
     OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
 
+    # Account deletion (website email-OTP flow and in-app deletion).
+    # Without ACCOUNT_DELETION_OTP_SECRET the website flow answers 503.
+    ACCOUNT_DELETION_OTP_SECRET: str = ""
+    # Key for the long-lived hashes of deleted emails (banned-user checks).
+    # Must never change once set; falls back to the OTP secret when empty.
+    ACCOUNT_DELETION_IDENTIFIER_SECRET: str = ""
+    ACCOUNT_DELETION_OTP_TTL_SECONDS: int = Field(default=600, ge=60, le=3600)
+    ACCOUNT_DELETION_RETENTION_YEARS: int = Field(default=3, ge=1, le=20)
+    FINANCIAL_RETENTION_YEARS: int = Field(default=8, ge=1, le=20)
+    ACCOUNT_DELETION_ALLOWED_ORIGINS: list[str] = [
+        "https://emotalker.com",
+        "https://www.emotalker.com",
+    ]
+    # Proxies whose X-Forwarded-For is trusted (IPs or CIDRs).
+    TRUSTED_PROXIES: list[str] = []
+    # Optional Cloudflare Turnstile check on the code request.
+    TURNSTILE_SECRET: str = ""
+    ACCOUNT_PURGE_POLL_SECONDS: int = Field(default=86400, ge=60)
+
+    # Outgoing email (plain SMTP; nothing is sent when SMTP_HOST is empty).
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_STARTTLS: bool = True
+    SMTP_USE_SSL: bool = False
+    SMTP_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
+    EMAIL_FROM: str = "EmoTalker <no-reply@emotalker.com>"
+    SUPPORT_EMAIL: str = "info@bignext.io"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

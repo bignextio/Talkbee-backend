@@ -228,5 +228,7 @@
     "offers.rule.first_purchase.title": "ಬೋನಸ್‌ನೊಂದಿಗೆ ನಿಮ್ಮ ಮೊದಲ ರೀಚಾರ್ಜ್",
     "offers.rule.first_purchase.description": "ಮೊದಲ ರೀಚಾರ್ಜ್‌ನಲ್ಲಿ {bonus_percentage}% ಹೆಚ್ಚುವರಿ ಕಾಯಿನ್‌ಗಳೊಂದಿಗೆ {package_name} ಪಡೆಯಿರಿ: ಒಟ್ಟು {total_coins} ಕಾಯಿನ್‌ಗಳು.",
     "offers.discount_only.description": "{discount_percentage}% ಕಡಿಮೆ ಬೆಲೆಗೆ {package_name} ಪಡೆಯಿರಿ: {total_coins} ಕಾಯಿನ್‌ಗಳು.",
-    "offers.bonus_discount.description": "{discount_percentage}% ಕಡಿಮೆ ಬೆಲೆಗೆ {package_name}, ಜೊತೆಗೆ {bonus_coins} ಬೋನಸ್ ಕಾಯಿನ್‌ಗಳು: ಒಟ್ಟು {total_coins} ಕಾಯಿನ್‌ಗಳು."
+    "offers.bonus_discount.description": "{discount_percentage}% ಕಡಿಮೆ ಬೆಲೆಗೆ {package_name}, ಜೊತೆಗೆ {bonus_coins} ಬೋನಸ್ ಕಾಯಿನ್‌ಗಳು: ಒಟ್ಟು {total_coins} ಕಾಯಿನ್‌ಗಳು.",
+    "account.deleted": "ನಿಮ್ಮ ಖಾತೆಯನ್ನು ಅಳಿಸಲಾಗಿದೆ",
+    "account.deletion_failed": "ಈಗ ನಿಮ್ಮ ಖಾತೆಯನ್ನು ಅಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
 }
