@@ -112,7 +112,12 @@ class PersonalizedOfferHistoryResponse(BaseModel):
 
 
 class OfferSettingsData(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{
+        "is_enabled": True, "max_offers_per_user_per_day": 2, "max_active_offers_per_user": 1,
+        "max_conversions_per_user_per_30_days": 4, "max_bonus_coins": 2000, "max_discount_percentage": 30.0,
+        "min_final_price": 1.0, "min_calls_for_eligibility": 1, "generation_interval_minutes": 60,
+        "last_generation_started_at": "2026-12-16T09:00:00Z", "last_generation_completed_at": "2026-12-16T09:00:04Z",
+    }]})
 
     is_enabled: bool
     max_offers_per_user_per_day: int
@@ -136,19 +141,33 @@ class OfferSettingsUpdate(BaseModel):
         "max_offers_per_user_per_day": 2, "max_bonus_coins": 1500, "generation_interval_minutes": 60,
     }]})
 
-    is_enabled: bool | None = None
-    max_offers_per_user_per_day: int | None = Field(default=None, ge=0, le=50)
-    max_active_offers_per_user: int | None = Field(default=None, ge=1, le=10)
-    max_conversions_per_user_per_30_days: int | None = Field(default=None, ge=0, le=100)
-    max_bonus_coins: int | None = Field(default=None, ge=1, le=1_000_000)
-    max_discount_percentage: Decimal | None = Field(default=None, ge=0, le=90, decimal_places=2)
-    min_final_price: Decimal | None = Field(default=None, gt=0, le=100_000, decimal_places=2)
-    min_calls_for_eligibility: int | None = Field(default=None, ge=0, le=1000)
-    generation_interval_minutes: int | None = Field(default=None, ge=5, le=10080)
+    is_enabled: bool | None = Field(default=None, description="Master switch for generating new offers.")
+    max_offers_per_user_per_day: int | None = Field(
+        default=None, ge=0, le=50, description="Offers generated per user in any rolling 24 hours.")
+    max_active_offers_per_user: int | None = Field(
+        default=None, ge=1, le=10, description="Open (active, viewed or clicked) offers a user may hold at once.")
+    max_conversions_per_user_per_30_days: int | None = Field(
+        default=None, ge=0, le=100, description="Paid offer purchases per user in any rolling 30 days.")
+    max_bonus_coins: int | None = Field(
+        default=None, ge=1, le=1_000_000, description="Global cap on bonus coins in one offer.")
+    max_discount_percentage: Decimal | None = Field(
+        default=None, ge=0, le=90, decimal_places=2, description="Global cap on any rule's price discount.")
+    min_final_price: Decimal | None = Field(
+        default=None, gt=0, le=100_000, decimal_places=2, description="A discounted price never drops below this.")
+    min_calls_for_eligibility: int | None = Field(
+        default=None, ge=0, le=1000, description="Connected calls needed before any rule except first_purchase.")
+    generation_interval_minutes: int | None = Field(
+        default=None, ge=5, le=10080, description="Minimum minutes between background generation passes.")
 
 
 class OfferRuleData(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{
+        "rule_key": "almost_exhausted", "is_enabled": True, "priority": 20, "bonus_percentage": 15.0,
+        "discount_percentage": 0.0, "max_bonus_coins": 1000, "validity_minutes": 360, "cooldown_hours": 48,
+        "eligible_package_ids": None, "thresholds": {"min_purchases": 1, "min_consumed_ratio": 0.7,
+                                                     "max_consumed_ratio": 0.9},
+        "title_template": None, "description_template": None, "updated_at": "2026-12-16T09:00:00Z",
+    }]})
 
     rule_key: str
     is_enabled: bool
@@ -175,25 +194,37 @@ class OfferRuleUpdate(BaseModel):
         "thresholds": {"min_consumed_ratio": 0.75},
     }]})
 
-    is_enabled: bool | None = None
-    priority: int | None = Field(default=None, ge=0, le=1000)
-    bonus_percentage: Decimal | None = Field(default=None, ge=0, le=200, decimal_places=2)
-    discount_percentage: Decimal | None = Field(default=None, ge=0, le=90, decimal_places=2)
-    max_bonus_coins: int | None = Field(default=None, ge=1, le=1_000_000)
+    is_enabled: bool | None = Field(default=None, description="Whether this rule can produce offers.")
+    priority: int | None = Field(default=None, ge=0, le=1000, description="Lower wins when several rules match.")
+    bonus_percentage: Decimal | None = Field(
+        default=None, ge=0, le=200, decimal_places=2, description="Bonus coins as a percentage of the package coins.")
+    discount_percentage: Decimal | None = Field(
+        default=None, ge=0, le=90, decimal_places=2, description="Price discount; capped by the global maximum.")
+    max_bonus_coins: int | None = Field(
+        default=None, ge=1, le=1_000_000, description="This rule's own bonus cap (the global cap still applies).")
     clear_max_bonus_coins: bool = Field(default=False, description="Set true to remove the rule's own bonus cap.")
     validity_minutes: int | None = Field(default=None, ge=5, le=43200, description="5 minutes to 30 days.")
-    cooldown_hours: int | None = Field(default=None, ge=0, le=8760)
+    cooldown_hours: int | None = Field(
+        default=None, ge=0, le=8760, description="Hours before the same user can get this rule again.")
     eligible_package_ids: list[UUID] | None = Field(
         default=None, description="Packages this rule may recommend. Send [] to allow every active package.",
     )
     thresholds: dict | None = Field(default=None, description="Partial update; unknown keys are rejected.")
-    title_template: str | None = Field(default=None, max_length=150)
-    description_template: str | None = Field(default=None, max_length=500)
+    title_template: str | None = Field(
+        default=None, max_length=150, description="Custom title, shown in every language. Placeholders: "
+        "{bonus_percentage} {discount_percentage} {bonus_coins} {package_name} {total_coins} {coin_amount}.")
+    description_template: str | None = Field(
+        default=None, max_length=500, description="Custom description; same placeholders as title_template.")
     clear_templates: bool = Field(default=False, description="Set true to go back to the localized default text.")
 
 
 class PromotionalOfferData(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{
+        "id": "3f2c1b7e-8a4d-4c55-9a51-0f6f4c2d9b10", "title": "low_balance: Value Pack", "description": "Bonus offer from rule low_balance",
+        "offer_type": "bonus", "package_id": "7b1d1c1e-2f4a-4b8e-9d3c-5a6b7c8d9e0f", "original_price": 99.0,
+        "discounted_price": None, "bonus_coins": 50, "discount_percentage": 0.0, "target_rule": "low_balance",
+        "is_active": True, "created_at": "2026-12-16T09:00:00Z", "updated_at": "2026-12-16T09:00:00Z",
+    }]})
 
     id: UUID
     title: str
@@ -219,8 +250,20 @@ class PromotionalOfferUpdate(BaseModel):
     is_active: bool = Field(description="False stops new offers for this campaign and cancels its open offers.")
 
 
+_ADMIN_OFFER_EXAMPLE = {
+        "id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "user_id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+        "promotional_offer_id": "3f2c1b7e-8a4d-4c55-9a51-0f6f4c2d9b10", "package_id": "7b1d1c1e-2f4a-4b8e-9d3c-5a6b7c8d9e0f",
+        "target_rule": "low_balance", "offer_title": "offers.rule.low_balance.title", "status": "converted",
+        "original_price": 99.0, "discounted_price": None, "bonus_coins": 50, "total_coins": 325,
+        "generated_at": "2026-12-16T09:00:00Z", "expires_at": "2026-12-16T10:00:00Z",
+        "viewed_at": "2026-12-16T09:05:00Z", "clicked_at": "2026-12-16T09:05:10Z",
+        "converted_at": "2026-12-16T09:06:00Z", "dismissed_at": None, "expired_at": None,
+        "purchase_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+    }
+
+
 class AdminUserOfferData(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [_ADMIN_OFFER_EXAMPLE]})
 
     id: UUID
     user_id: UUID
@@ -248,6 +291,10 @@ class AdminUserOfferData(BaseModel):
 
 
 class AdminUserOfferPage(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "items": [_ADMIN_OFFER_EXAMPLE], "total": 1, "page": 1, "limit": 20,
+    }]})
+
     items: list[AdminUserOfferData]
     total: int
     page: int
@@ -255,7 +302,10 @@ class AdminUserOfferPage(BaseModel):
 
 
 class OfferEventData(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, json_schema_extra={"examples": [{
+        "id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a", "event_type": "converted", "actor": "system",
+        "details": {"purchase_id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"}, "created_at": "2026-12-16T09:06:00Z",
+    }]})
 
     id: UUID
     event_type: str
@@ -279,6 +329,18 @@ class OfferRuleAnalytics(BaseModel):
 
 
 class OfferAnalyticsData(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "date_from": "2026-12-01T00:00:00Z", "date_to": "2026-12-16T00:00:00Z", "total_generated": 1200,
+        "active": 140, "viewed": 900, "clicked": 310, "converted": 95, "expired": 820, "dismissed": 120,
+        "cancelled": 25, "click_through_rate": 0.3444, "conversion_rate": 0.1056,
+        "generated_conversion_rate": 0.0792, "promotional_coins_distributed": 9200, "revenue": 11340.0,
+        "discount_given": 0.0, "rules": [{
+            "rule_key": "low_balance", "generated": 400, "viewed": 330, "clicked": 140, "converted": 52,
+            "expired": 250, "dismissed": 40, "click_through_rate": 0.4242, "conversion_rate": 0.1576,
+            "revenue": 5148.0, "promotional_coins": 5100,
+        }],
+    }]})
+
     date_from: datetime | None
     date_to: datetime | None
     total_generated: int
@@ -307,11 +369,25 @@ class OfferRuleMatchData(BaseModel):
 
 
 class OfferUserPreviewData(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "profile": {"balance_coins": 10, "paid_purchase_count": 3, "average_daily_coin_consumption": 46.7,
+                    "days_since_last_call": 0.8},
+        "matching_rules": [{"rule_key": "low_balance", "package_id": "7b1d1c1e-2f4a-4b8e-9d3c-5a6b7c8d9e0f",
+                            "package_name": "Value Pack", "variant": None,
+                            "reason": {"balance_coins": 10, "average_daily_coin_consumption": 46.7}}],
+    }]})
+
     profile: dict
     matching_rules: list[OfferRuleMatchData]
 
 
 class OfferGenerationData(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "generated": True, "skipped_reason": None, "matching_rules": ["low_balance", "win_back"],
+        "offer": {**_ADMIN_OFFER_EXAMPLE, "status": "active", "viewed_at": None, "clicked_at": None,
+                  "converted_at": None, "purchase_id": None},
+    }]})
+
     generated: bool
     skipped_reason: str | None
     matching_rules: list[str]

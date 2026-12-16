@@ -363,8 +363,8 @@ def list_user_offers(
     user_id: UUID | None = Query(None, description="Filter by user."),
     status: str | None = Query(None, description="Filter by status."),
     target_rule: str | None = Query(None, description="Filter by rule."),
-    page: int = Query(1, ge=1),
-    limit: int = Query(20, ge=1, le=100),
+    page: int = Query(1, ge=1, description="1-based page number."),
+    limit: int = Query(20, ge=1, le=100, description="Items per page (max 100)."),
     db: Session = Depends(get_db),
     _admin: AdminUser = Depends(require_permission("offers.read")),
 ) -> AdminUserOfferPage:
