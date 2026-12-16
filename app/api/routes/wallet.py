@@ -23,6 +23,7 @@ from app.schemas.wallet import (
 from app.services.wallet_service import get_or_create_wallet
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.promotional_offer import UserPersonalizedOffer
 from app.schemas.wallet import (
     CoinPackageData, CoinPackageListResponse, CoinPackageResponse,
     CoinPurchaseCreate, CoinPurchaseData, CoinPurchaseResponse,
@@ -258,6 +259,8 @@ def get_coin_package(
     summary="Initiate Coin Purchase",
     description=(
         "Creates a pending purchase priced from the database and a matching Razorpay order. "
+        "With `offer_id`, applies that personalized offer's server-side price and bonus "
+        "(same as `POST /api/v1/wallet/offers/{offer_id}/purchase`). "
         "Open Razorpay Checkout with the returned `razorpay_key_id` and `razorpay_order_id`, "
         "then call `/purchase/verify`. Does not credit coins. Requires a Bearer access token."
     ),
@@ -272,7 +275,10 @@ def initiate_coin_purchase(
     request: CoinPurchaseCreate,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    language: str = Depends(get_request_language),
 ) -> CoinPurchaseResponse:
+    if request.offer_id is not None:
+        return _initiate_offer_purchase(request, current_user, db, language)
     package = _active_package(db, request.package_id)
     # Capture the selected values before committing or reloading the catalog.
     package_data = CoinPackageData.model_validate(package)
@@ -325,6 +331,34 @@ def initiate_coin_purchase(
         logger.warning("Coin purchase initiation failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
     return CoinPurchaseResponse(message="Coin purchase initiated successfully", data=data)
+
+
+def _initiate_offer_purchase(request, current_user, db, language) -> CoinPurchaseResponse:
+    """Same flow as POST /wallet/offers/{offer_id}/purchase."""
+    from app.api.routes.wallet_offers import offer_purchase_response
+    from app.services.offer_purchase_service import initiate_offer_purchase
+    from app.services.personalized_offer_service import OfferError
+
+    try:
+        offer = db.scalar(select(UserPersonalizedOffer.package_id).where(
+            UserPersonalizedOffer.id == request.offer_id, UserPersonalizedOffer.user_id == current_user.id,
+        ))
+        if offer is not None and offer != request.package_id:
+            raise OfferError(409, "offers.package_mismatch")
+        result = initiate_offer_purchase(db, current_user.id, request.offer_id)
+        response = offer_purchase_response(result, language)
+        db.commit()
+    except OfferError as error:
+        try:
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+        raise LocalizedHTTPException(status_code=error.status_code, message_key=error.message_key) from error
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logger.warning("Offer purchase initiation failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
+    return response
 
 
 @router.post(
@@ -381,6 +415,8 @@ def verify_coin_purchase(
             payment_status=settled.purchase.payment_status,
             coins_credited=settled.coins_credited,
             balance_coins=settled.balance_coins,
+            offer_bonus_coins=settled.purchase.offer_bonus_coins,
+            personalized_offer_id=settled.purchase.personalized_offer_id,
         ),
     )
 
