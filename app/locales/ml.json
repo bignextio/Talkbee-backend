@@ -270,7 +270,5 @@
     "offers.rule.first_purchase.title": "ബോണസോടെ നിങ്ങളുടെ ആദ്യ റീചാർജ്",
     "offers.rule.first_purchase.description": "ആദ്യ റീചാർജിൽ {bonus_percentage}% അധിക കോയിനുകളോടെ {package_name} നേടൂ: ആകെ {total_coins} കോയിനുകൾ.",
     "offers.discount_only.description": "{discount_percentage}% കുറവിൽ {package_name} നേടൂ: {total_coins} കോയിനുകൾ.",
-    "offers.bonus_discount.description": "{discount_percentage}% കുറവിൽ {package_name}, കൂടാതെ {bonus_coins} ബോണസ് കോയിനുകൾ: ആകെ {total_coins} കോയിനുകൾ.",
-    "account.deleted": "നിങ്ങളുടെ അക്കൗണ്ട് ഇല്ലാതാക്കി",
-    "account.deletion_failed": "ഇപ്പോൾ നിങ്ങളുടെ അക്കൗണ്ട് ഇല്ലാതാക്കാൻ കഴിഞ്ഞില്ല. വീണ്ടും ശ്രമിക്കുക."
+    "offers.bonus_discount.description": "{discount_percentage}% കുറവിൽ {package_name}, കൂടാതെ {bonus_coins} ബോണസ് കോയിനുകൾ: ആകെ {total_coins} കോയിനുകൾ."
 }
