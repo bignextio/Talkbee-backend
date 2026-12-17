@@ -143,6 +143,49 @@ def localize_validation_error(
     return result
 
 
+SENSITIVE_VALIDATION_FIELDS = {
+    "/api/v1/account/deletion-status": frozenset(),
+    "/api/v1/account/recovery-status": frozenset({"id_token"}),
+    "/api/v1/account/cancel-deletion": frozenset({"recovery_token"}),
+    "/api/v1/account/send-deletion-otp": frozenset({
+        "email",
+    }),
+    "/api/v1/account/verify-deletion-otp": frozenset({
+        "otp",
+    }),
+    "/api/v1/account/delete-request": frozenset({
+        "deletion_authorization_token",
+        "reason",
+        "feedback",
+    }),
+}
+
+
+def _protect_sensitive_validation_location(
+    error: dict,
+    allowed_fields: frozenset[str],
+) -> dict:
+    """Prevent user-controlled field names from being reflected."""
+
+    location = error.get("loc", [])
+
+    safe_location = ["body"]
+
+    if (
+        error.get("type") != "extra_forbidden"
+        and len(location) == 2
+        and location[0] == "body"
+        and isinstance(location[1], str)
+        and location[1] in allowed_fields
+    ):
+        safe_location.append(location[1])
+
+    protected = dict(error)
+    protected["loc"] = safe_location
+
+    return protected
+
+
 async def localized_request_validation_handler(
     request: Request,
     exc: RequestValidationError,
@@ -158,9 +201,35 @@ async def localized_request_validation_handler(
         for error in exc.errors()
     ]
 
+    route = request.scope.get("route")
+
+    route_path = getattr(
+        route,
+        "path",
+        request.url.path,
+    )
+
+    allowed_fields = SENSITIVE_VALIDATION_FIELDS.get(
+        route_path
+    )
+
+    headers = None
+
+    if allowed_fields is not None:
+        errors = [
+            _protect_sensitive_validation_location(
+                error,
+                allowed_fields,
+            )
+            for error in errors
+        ]
+
+        headers = {"Cache-Control": "no-store"}
+
     return JSONResponse(
         status_code=422,
         content={"detail": errors},
+        headers=headers,
     )
 
 

@@ -195,3 +195,35 @@ def test_suspension_filter_preserved_with_all_options():
     assert "order by hosts.display_name asc, hosts.id asc" in sql
     assert "limit 300" in sql
     assert "offset 300" in sql
+
+
+def test_host_query_excludes_pending_deletion():
+    sql = build_host_query()
+    where_clause = sql.split(" where ", 1)[1]
+    assert "users.is_deletion_requested is false" in where_clause
+
+
+def test_host_query_excludes_deleted_accounts():
+    sql = build_host_query()
+    where_clause = sql.split(" where ", 1)[1]
+    assert "users.deleted_at is null" in where_clause
+
+
+@pytest.mark.parametrize("audio_enabled", [True, False, None])
+def test_deletion_filters_preserved_with_media_options(audio_enabled):
+    sql = build_host_query(
+        audio_enabled=audio_enabled,
+        video_enabled=True,
+        sort_by="display_name",
+        order="asc",
+        offset=300,
+    )
+
+    where_clause = sql.split(" where ", 1)[1]
+
+    assert "users.is_deletion_requested is false" in where_clause
+    assert "users.deleted_at is null" in where_clause
+    assert "users.is_active is true" in where_clause
+    assert "hosts.is_active is true" in where_clause
+    assert "users.suspended_until is null" in where_clause
+    assert "users.suspended_until <= now()" in where_clause

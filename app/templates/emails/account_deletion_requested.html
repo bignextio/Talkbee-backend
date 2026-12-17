@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<p style="margin:0 0 24px;color:#C9BCD6;font-size:16px;line-height:1.7;">
+    {{ introduction }}
+</p>
+
+<table role="presentation"
+       width="100%"
+       cellpadding="0"
+       cellspacing="0"
+       bgcolor="#2A1A36"
+       style="background-color:#2A1A36;border:1px solid #3A2748;border-radius:12px;">
+
+    <tr>
+        <td align="center"
+            style="padding:24px 16px;">
+
+            <p style="margin:0 0 12px;color:#C9BCD6;font-size:14px;">
+                {{ deadline_label }}
+            </p>
+
+            <p style="margin:0;color:#F59E4B;font-size:19px;font-weight:bold;line-height:1.6;overflow-wrap:anywhere;">
+                {{ recovery_deadline }}
+            </p>
+
+        </td>
+    </tr>
+
+</table>
+
+<p style="margin:24px 0 0;color:#C9BCD6;font-size:16px;line-height:1.7;">
+    {{ recovery_message }}
+</p>
+
+<p style="margin:16px 0 0;color:#C9BCD6;font-size:14px;line-height:1.7;">
+    {{ instructions }}
+</p>
+
+{% endblock %}

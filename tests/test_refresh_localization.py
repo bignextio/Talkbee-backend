@@ -1,4 +1,5 @@
-﻿import json
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -56,6 +57,9 @@ def client_and_db(monkeypatch):
         ("expired_token", 401, "auth.invalid_refresh_token"),
         ("missing_user", 401, "auth.invalid_refresh_token"),
         ("inactive_user", 401, "auth.invalid_refresh_token"),
+        ("pending_deletion", 401, "auth.invalid_refresh_token"),
+        ("recovery_expired", 401, "auth.invalid_refresh_token"),
+        ("deleted_account", 401, "auth.invalid_refresh_token"),
         ("revoked_token", 401, "auth.invalid_refresh_token"),
         ("internal_error", 500, "auth.refresh_failed"),
         ("success", 200, None),
@@ -94,13 +98,44 @@ def test_refresh_localization(
         decoder,
     )
 
+    now = datetime.now(timezone.utc)
+
     db.get.return_value = (
         None
         if scenario == "missing_user"
         else SimpleNamespace(
             id=user_id,
-            is_active=scenario != "inactive_user",
+            is_active=scenario not in (
+                "inactive_user", "deleted_account"
+            ),
             suspended_until=None,
+            is_deletion_requested=scenario in (
+                "pending_deletion", "recovery_expired"
+            ),
+            deletion_requested_at=(
+                now - timedelta(days=1)
+                if scenario == "pending_deletion"
+                else now - timedelta(days=31)
+                if scenario in ("recovery_expired", "deleted_account")
+                else None
+            ),
+            scheduled_deletion_at=(
+                now + timedelta(days=29)
+                if scenario == "pending_deletion"
+                else now - timedelta(days=1)
+                if scenario in ("recovery_expired", "deleted_account")
+                else None
+            ),
+            deleted_at=(
+                now if scenario == "deleted_account" else None
+            ),
+            tokens_invalidated_at=(
+                now - timedelta(days=1)
+                if scenario == "pending_deletion"
+                else now - timedelta(days=31)
+                if scenario in ("recovery_expired", "deleted_account")
+                else None
+            ),
         )
     )
 
@@ -182,10 +217,28 @@ def test_refresh_localization(
         register.assert_not_called()
         create_access.assert_not_called()
 
-        if scenario in ("revoked_token", "internal_error"):
+        if scenario in (
+            "missing_user",
+            "inactive_user",
+            "pending_deletion",
+            "recovery_expired",
+            "deleted_account",
+            "revoked_token",
+            "internal_error",
+        ):
             db.rollback.assert_called_once()
         else:
             db.rollback.assert_not_called()
+
+        if scenario in (
+            "invalid_token",
+            "expired_token",
+            "missing_user",
+            "inactive_user",
+            "pending_deletion",
+            "recovery_expired",
+            "deleted_account",
+        ):
             revoke.assert_not_called()
 
         if scenario in ("invalid_token", "expired_token"):

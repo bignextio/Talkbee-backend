@@ -16,12 +16,15 @@ SWAGGER_SECTIONS = {
     "livekit": "LiveKit",
     "livekit-webhooks": "LiveKit Webhooks",
     "wallet": "Wallet",
+    "wallet-offers": "Wallet Offers",
+    "admin-offers": "Admin Offers",
     "host-earnings": "Host Earnings",
     "health": "Health",
     "general": "General",
     "reports": "Reports",
     "admin-reports": "Admin Reports",
     "warnings": "Warnings",
+    "account-deletion": "Account Deletion",
 }
 
 

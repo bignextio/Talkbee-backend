@@ -1,13 +1,14 @@
 import os
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 from dotenv import load_dotenv
+from pwdlib import PasswordHash
 
 
 load_dotenv()
+
 
 JWT_SECRET_KEY = os.environ["JWT_SECRET_KEY"]
 JWT_ALGORITHM = "HS256"
@@ -30,9 +31,12 @@ JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(
 )
 
 
-
 def create_access_token(user_id: UUID, token_version: int = 0) -> str:
+    if isinstance(token_version, bool) or not isinstance(token_version, int) or token_version < 0:
+        raise ValueError("token_version must be a non-negative integer")
+
     now = datetime.now(timezone.utc)
+
     expires_at = now + timedelta(
         minutes=JWT_ACCESS_TOKEN_EXPIRE_MINUTES
     )
@@ -40,6 +44,7 @@ def create_access_token(user_id: UUID, token_version: int = 0) -> str:
     payload = {
         "sub": str(user_id),
         "iat": now,
+        "iat_us": _datetime_to_microseconds(now),
         "exp": expires_at,
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
@@ -53,29 +58,29 @@ def create_access_token(user_id: UUID, token_version: int = 0) -> str:
         algorithm=JWT_ALGORITHM,
     )
 
-def decode_access_token_state(token: str) -> tuple[UUID, int]:
-    payload = jwt.decode(
-        token,
-        JWT_SECRET_KEY,
-        algorithms=[JWT_ALGORITHM],
-        issuer=JWT_ISSUER,
-        audience=JWT_AUDIENCE,
-        options={
-            "require": ["sub", "iat", "exp", "iss", "aud", "token_type"]
-        },
-    )
-    if payload["token_type"] != "access":
-        raise jwt.InvalidTokenError("Invalid token type")
-    try:
-        user_id = UUID(payload["sub"])
-        token_version = int(payload.get("ver", 0))
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise jwt.InvalidTokenError("Invalid access token payload") from exc
-    if token_version < 0:
-        raise jwt.InvalidTokenError("Invalid access token version")
-    return user_id, token_version
+def _datetime_to_microseconds(value: datetime) -> int:
+    """Convert an aware datetime to Unix microseconds."""
 
-def decode_access_token(token: str) -> UUID:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(
+            "Timestamp must include a timezone."
+        )
+
+    epoch = datetime(
+        1970, 1, 1, tzinfo=timezone.utc
+    )
+
+    delta = value.astimezone(timezone.utc) - epoch
+
+    return (
+        delta.days * 86400 * 1_000_000
+        + delta.seconds * 1_000_000
+        + delta.microseconds
+    )
+
+
+def decode_access_token_claims(token: str) -> dict:
+    """Validate a user access token and return its claims."""
     payload = jwt.decode(
         token,
         JWT_SECRET_KEY,
@@ -95,16 +100,83 @@ def decode_access_token(token: str) -> UUID:
     )
 
     if payload["token_type"] != "access":
-        raise jwt.InvalidTokenError("Invalid token type")
+        raise jwt.InvalidTokenError(
+            "Invalid token type"
+        )
 
     try:
-        user_id = UUID(payload["sub"])
+        UUID(payload["sub"])
+
     except (ValueError, TypeError, AttributeError) as exc:
         raise jwt.InvalidTokenError(
             "Invalid user identifier"
         ) from exc
 
-    return user_id
+    issued_at = payload["iat"]
+
+    if type(issued_at) is not int or issued_at < 0:
+        raise jwt.InvalidTokenError(
+            "Invalid token issuance timestamp"
+        )
+
+    if "iat_us" in payload:
+        issued_at_us = payload["iat_us"]
+
+        if (
+            type(issued_at_us) is not int
+            or issued_at_us < 0
+            or issued_at_us // 1_000_000 != issued_at
+        ):
+            raise jwt.InvalidTokenError(
+                "Invalid precise token issuance timestamp"
+            )
+
+    token_version = payload.get("ver", 0)
+    if type(token_version) is not int or token_version < 0:
+        raise jwt.InvalidTokenError("Invalid access token version")
+
+    return payload
+
+
+def decode_access_token_state(token: str) -> tuple[UUID, int]:
+    """Return the subject and token version from a verified app-user token."""
+
+    payload = decode_access_token_claims(token)
+    return UUID(payload["sub"]), payload.get("ver", 0)
+
+
+def decode_access_token(token: str) -> UUID:
+    """Validate an access token and return its user UUID."""
+
+    payload = decode_access_token_claims(token)
+
+    return UUID(payload["sub"])
+
+
+def is_access_token_invalidated(
+    payload: dict,
+    tokens_invalidated_at: datetime | None,
+) -> bool:
+    """Check verified token claims against the account cutoff.
+
+    Legacy tokens without microsecond timestamps are
+    rejected when their issuance second is ambiguous.
+    """
+
+    if tokens_invalidated_at is None:
+        return False
+
+    cutoff_us = _datetime_to_microseconds(
+        tokens_invalidated_at
+    )
+
+    issued_at_us = payload.get("iat_us")
+
+    if issued_at_us is None:
+        issued_at_us = payload["iat"] * 1_000_000
+
+    return issued_at_us <= cutoff_us
+
 
 def decode_admin_access_token(token: str) -> UUID:
     payload = jwt.decode(
@@ -177,7 +249,6 @@ def decode_refresh_token(token: str) -> tuple[UUID, str]:
 
     return user_id, str(token_id)
 
-from pwdlib import PasswordHash
 
 password_hash = PasswordHash.recommended()
 

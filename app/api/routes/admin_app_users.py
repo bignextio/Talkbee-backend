@@ -29,6 +29,7 @@ from app.services.admin_app_user_service import (
     user_list_item,
 )
 from app.services.admin_audit_service import record_admin_write
+from app.services.offer_behavior_service import _aware
 
 
 router = APIRouter(prefix="/users", tags=["Admin"])
@@ -87,6 +88,65 @@ def _apply_status(db: Session, user: User, new_status: str) -> None:
 
     # Versioning invalidates old access tokens after blocking and reactivation.
     _revoke_user_sessions(db, user)
+
+
+def _apply_admin_deletion(db: Session, user_id: UUID) -> tuple[User, dict]:
+    """Lock and terminally anonymise a user, leaving commit ownership to caller."""
+
+    # Serialize terminal deletion with user deletion requests, recovery,
+    # and the scheduled worker, all of which lock this same user row.
+    user = db.execute(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if user.deleted_at is not None:
+        raise HTTPException(status_code=409, detail="User is already deleted.")
+
+    before = {
+        "status": _status(user),
+        "is_deletion_requested": user.is_deletion_requested,
+    }
+    deleted_at = datetime.now(timezone.utc)
+    user.deleted_at = deleted_at
+    user.is_active = False
+    user.blocked_at = None
+    # Admin deletion supersedes a pending recoverable request. Clearing the
+    # request timestamps also makes any queued reminder ineligible for send.
+    user.is_deletion_requested = False
+    user.deletion_requested_at = None
+    user.scheduled_deletion_at = None
+    user.deletion_reason = None
+    user.deletion_feedback = None
+    user.tokens_invalidated_at = max(
+        deleted_at,
+        (_aware(user.tokens_invalidated_at) or deleted_at).astimezone(timezone.utc),
+    )
+    user.updated_at = deleted_at
+    user.name = "Deleted user"
+    user.email = f"deleted+{user.id}@invalid.talkbee"
+    user.google_id = None
+    user.password_hash = None
+    user.phone = None
+    user.profile_picture = None
+    user.last_login_at = None
+
+    profile = db.get(UserProfile, user.id)
+    if profile is not None:
+        profile.username = f"deleted-{user.id}"
+        profile.date_of_birth = None
+        profile.gender = None
+        profile.bio = None
+
+    # Disable the deleted user's referral code without removing referral history.
+    db.query(ReferralCode).filter(ReferralCode.user_id == user.id).update(
+        {"is_active": False}, synchronize_session=False
+    )
+    _revoke_user_sessions(db, user)
+    return user, before
 
 
 @router.get(
@@ -412,34 +472,7 @@ def delete_user(
     if admin.role != "super_admin":
         raise HTTPException(status_code=403, detail="Only super_admin may delete app users.")
 
-    user = _get_user_or_404(db, user_id)
-    if user.deleted_at is not None:
-        raise HTTPException(status_code=409, detail="User is already deleted.")
-
-    before = {"status": _status(user)}
-    user.deleted_at = datetime.now(timezone.utc)
-    user.is_active = False
-    user.blocked_at = None
-    user.name = "Deleted user"
-    user.email = f"deleted+{user.id}@invalid.talkbee"
-    user.google_id = None
-    user.password_hash = None
-    user.phone = None
-    user.profile_picture = None
-    user.last_login_at = None
-
-    profile = db.get(UserProfile, user.id)
-    if profile is not None:
-        profile.username = f"deleted-{user.id}"
-        profile.date_of_birth = None
-        profile.gender = None
-        profile.bio = None
-
-    # Disable the deleted user's referral code without removing referral history.
-    db.query(ReferralCode).filter(ReferralCode.user_id == user.id).update(
-        {"is_active": False}, synchronize_session=False
-    )
-    _revoke_user_sessions(db, user)
+    user, before = _apply_admin_deletion(db, user_id)
     record_admin_write(
         db,
         admin_id=admin.id,

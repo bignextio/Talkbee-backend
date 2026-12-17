@@ -1,3 +1,4 @@
+
 import os
 
 from dotenv import load_dotenv
@@ -49,4 +50,5 @@ def verify_google_token(token: str) -> dict:
         "email": email,
         "name": payload.get("name"),
         "profile_picture": payload.get("picture"),
+        "issued_at": payload.get("iat"),
     }

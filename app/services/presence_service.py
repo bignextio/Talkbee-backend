@@ -320,7 +320,12 @@ class PresenceService:
                 message_key="presence.connection_expired",
             )
 
-    async def create_websocket_ticket(self, user_id: UUID | str) -> str:
+    async def create_websocket_ticket(
+        self,
+        user_id: UUID | str,
+        *,
+        tokens_invalidated_at: datetime | None,
+    ) -> str:
         """Create a cryptographically random, short-lived, single-use ticket."""
         import secrets
 
@@ -329,7 +334,14 @@ class PresenceService:
             try:
                 created = await self.redis.set(
                     f"{TICKET_KEY_PREFIX}{ticket}",
-                    str(user_id),
+                    json.dumps({
+                        "user_id": str(user_id),
+                        "tokens_invalidated_at": (
+                            tokens_invalidated_at.isoformat()
+                            if tokens_invalidated_at is not None
+                            else None
+                        ),
+                    }),
                     ex=self.ticket_ttl_seconds,
                     nx=True,
                 )
@@ -341,7 +353,10 @@ class PresenceService:
                 return ticket
         raise PresenceStorageUnavailable("Unable to issue a WebSocket ticket")
 
-    async def consume_websocket_ticket(self, ticket: str) -> UUID | None:
+    async def consume_websocket_ticket(
+        self,
+        ticket: str,
+    ) -> tuple[UUID, datetime | None] | None:
         """Atomically consume a ticket, making reuse and expiration fail."""
         try:
             user_id = await self.redis.eval(
@@ -356,8 +371,28 @@ class PresenceService:
         if not user_id:
             return None
         try:
-            return UUID(str(user_id))
-        except ValueError:
+            payload = json.loads(user_id)
+
+            if not isinstance(payload, dict):
+                return None
+
+            if set(payload) != {
+                "user_id",
+                "tokens_invalidated_at",
+            }:
+                return None
+
+            cutoff = payload["tokens_invalidated_at"]
+
+            if cutoff is not None:
+                cutoff = datetime.fromisoformat(cutoff)
+
+                if cutoff.utcoffset() is None:
+                    return None
+
+            return UUID(payload["user_id"]), cutoff
+
+        except (ValueError, TypeError, AttributeError):
             return None
 
     async def register_connection(

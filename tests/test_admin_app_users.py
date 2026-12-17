@@ -1,5 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -9,7 +11,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.database import Base, get_db
+from app.core.recovery_security import create_recovery_token
 from app.core.security import create_access_token, create_admin_access_token
+from app.api.routes.admin_app_users import _apply_admin_deletion, delete_user
 from app.main import app
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.admin_auth import AdminRefreshToken
@@ -25,6 +29,11 @@ from app.models.user_report import UserReport
 from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
 from app.services.refresh_token_service import register_refresh_token
+from app.services.account_deletion_service import (
+    AccountAlreadyDeletedError,
+    cancel_account_deletion_with_token,
+    finalize_expired_accounts,
+)
 
 
 @pytest.fixture
@@ -482,7 +491,7 @@ def test_detail_and_history_routes(admin_user_api):
     }
     assert transactions.json()["data"]["items"][0]["id"] == str(transaction.id)
     assert db.query(AdminAuditLog).filter_by(action="user.detail.read").count() == 1
-    assert db.query(AdminAuditLog).filter_by(action="user.calls.read").count() == 1
+    assert db.query(AdminAuditLog).filter_by(action="user.calls.read").count() == 2
     assert db.query(AdminAuditLog).filter_by(action="user.transactions.read").count() == 1
 
 
@@ -658,6 +667,116 @@ def test_patch_and_soft_delete_preserve_wallet_and_audit(admin_user_api):
     assert db.get(WalletTransaction, preserved_transaction.id) is not None
     assert db.query(AdminAuditLog).filter_by(action="user.update").count() == 1
     assert db.query(AdminAuditLog).filter_by(action="user.delete").count() == 1
+
+
+@pytest.mark.parametrize(
+    "cutoff",
+    [
+        None,
+        datetime(2000, 1, 1),
+        datetime(2100, 1, 1),
+        datetime(2000, 1, 1, tzinfo=timezone.utc),
+        datetime(2100, 1, 1, tzinfo=timezone.utc),
+        datetime(2000, 1, 1, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+        datetime(2100, 1, 1, tzinfo=timezone(timedelta(hours=5, minutes=30))),
+    ],
+)
+def test_admin_delete_preserves_latest_utc_token_cutoff(cutoff):
+    user = User(
+        id=uuid4(), is_active=True, is_deletion_requested=False, token_version=0,
+        tokens_invalidated_at=cutoff,
+    )
+    db = Mock()
+    db.execute.return_value.scalar_one_or_none.return_value = user
+    db.get.return_value = None
+
+    deleted_user, _before = _apply_admin_deletion(db, user.id)
+
+    expected = user.deleted_at
+    if cutoff is not None:
+        normalized = (
+            cutoff.replace(tzinfo=timezone.utc)
+            if cutoff.tzinfo is None else cutoff.astimezone(timezone.utc)
+        )
+        expected = max(expected, normalized)
+    assert deleted_user.tokens_invalidated_at == expected
+    assert deleted_user.tokens_invalidated_at.tzinfo is timezone.utc
+
+
+def test_admin_delete_supersedes_pending_deletion_and_rejects_recovery(
+    admin_user_api,
+):
+    client, db, admin, user, wallet, other, blocked = admin_user_api
+    headers = admin_headers(admin)
+    requested_at = datetime.now(timezone.utc) - timedelta(days=32)
+    user.is_deletion_requested = True
+    user.deletion_requested_at = requested_at
+    user.scheduled_deletion_at = requested_at + timedelta(days=30)
+    user.deletion_reason = "privacy_concern"
+    user.deletion_feedback = "Pending request feedback"
+    user.tokens_invalidated_at = requested_at
+    recovery_token = create_recovery_token(user.id, requested_at)
+    old_access = create_access_token(user.id, token_version=user.token_version)
+    old_refresh = register_refresh_token(db, user.id)
+    db.commit()
+
+    response = client.delete(
+        f"/api/v1/admin/users/{user.id}",
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    db.refresh(user)
+    assert user.is_deletion_requested is False
+    assert user.deletion_requested_at is None
+    assert user.scheduled_deletion_at is None
+    assert user.deletion_reason is None
+    assert user.deletion_feedback is None
+    assert user.deleted_at is not None
+    assert user.is_active is False
+    assert user.tokens_invalidated_at >= user.deleted_at
+    assert user.token_version == 1
+    assert db.query(RefreshToken).filter_by(user_id=user.id).one().revoked_at is not None
+    assert db.query(AdminAuditLog).filter_by(action="user.delete").count() == 1
+
+    assert finalize_expired_accounts(db) == 0
+    with pytest.raises(AccountAlreadyDeletedError):
+        cancel_account_deletion_with_token(db, recovery_token)
+
+    assert client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {old_access}"},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": old_refresh},
+    ).status_code == 401
+
+
+def test_admin_delete_rolls_back_without_audit_when_commit_fails(
+    admin_user_api, monkeypatch,
+):
+    _client, db, admin, user, wallet, other, blocked = admin_user_api
+    monkeypatch.setattr(
+        db,
+        "commit",
+        Mock(side_effect=RuntimeError("simulated commit failure")),
+    )
+
+    with pytest.raises(RuntimeError, match="simulated commit failure"):
+        delete_user(
+            request=SimpleNamespace(client=None),
+            user_id=user.id,
+            db=db,
+            admin=admin,
+        )
+
+    db.rollback()
+    db.refresh(user)
+    assert user.deleted_at is None
+    assert user.is_active is True
+    assert user.token_version == 0
+    assert db.query(AdminAuditLog).filter_by(action="user.delete").count() == 0
 
 
 def test_support_can_block_but_cannot_edit_or_delete(admin_user_api):

@@ -40,13 +40,25 @@ from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
+from app.api.routes.wallet_offers import router as wallet_offers_router
+from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.referrals import router as referrals_router
+from app.api.routes.account_deletion import router as account_deletion_router
+from app.api.routes.account_deletion_web import (
+    PREFIX as ACCOUNT_DELETION_WEB_PREFIX,
+    router as account_deletion_web_router,
+)
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
 from app.services.presence_service import PresenceService
 from fastapi.middleware.cors import CORSMiddleware
+from app.core.config import settings
+from app.core.scoped_cors import PathScopedCORSMiddleware
+from app.core.sensitive_response_middleware import (
+    SensitiveResponseMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +124,8 @@ app = FastAPI(
         {"name": "LiveKit", "description": "Issue short-lived, room-scoped LiveKit participant tokens for accepted calls."},
         {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
+        {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
+        {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -119,8 +133,17 @@ app = FastAPI(
         {"name": "Admin Reports", "description": "Administrator report investigation, moderation and audit history."},
         {
        "name": "Warnings",
-        "description": "Retrieve warnings issued to the authenticated account.",
-},
+        "description": "Retrieve warnings issued to the authenticated account."},
+        {
+            "name": "Account Deletion",
+            "description": (
+                "Send an email OTP, verify the six-digit code, then submit the "
+                "single-use authorization with the deletion request. "
+                "Check deletion status or recover the account before the "
+                "30-day UTC deadline. Finalization performs soft deletion."
+            ),
+        },
+
     ],
     docs_url=None,
     redoc_url=None,
@@ -197,6 +220,9 @@ app.add_exception_handler(
 )
 
 
+# CORS must wrap sanitized errors so allowed clients can read them.
+app.add_middleware(SensitiveResponseMiddleware)
+
 # CORS Configuration
 app.add_middleware(
     CORSMiddleware,
@@ -214,6 +240,21 @@ app.add_middleware(
     expose_headers=["X-Total-Count", "X-Total-Pages", "X-Page", "X-Limit", "X-Has-Next", "X-Has-Previous"],
 )
 
+# The emotalker.com deletion page calls these endpoints from the browser.
+# Added last so it answers their preflights; no cookies are involved.
+app.add_middleware(
+    PathScopedCORSMiddleware,
+    prefix=ACCOUNT_DELETION_WEB_PREFIX,
+    allow_origins=settings.account_deletion_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept-Language"],
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
+
+
+
 
 # Register API Routers
 app.include_router(auth_router)
@@ -225,8 +266,12 @@ app.include_router(support_tickets_router)
 app.include_router(hosts_router)
 app.include_router(calls_router)
 app.include_router(host_calls_router)
+app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
+app.include_router(admin_offers_router)
 app.include_router(referrals_router)
+app.include_router(account_deletion_router)
+app.include_router(account_deletion_web_router)
 app.include_router(reports_router)
 app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)

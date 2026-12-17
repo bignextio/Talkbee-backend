@@ -11,7 +11,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.account_status import is_account_suspended
+from app.core.account_status import (
+    is_account_suspended,
+    is_account_pending_deletion,
+    is_account_deleted,
+    is_account_access_allowed,
+)
 from app.core.config import settings
 from app.models.call import Call
 from app.models.host import Host
@@ -32,15 +37,44 @@ def _prepare_call(
     payload: StartCallRequest,
 ) -> Call:
     try:
-        # Authentication may already have started this request-scoped
-        # session's transaction while loading the caller.
-        caller = db.execute(
-            select(User)
-            .where(User.id == caller.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        ).scalar_one()
+        # Identify both participant accounts before acquiring row locks.
+        caller_id = caller.id
 
+        host_user_id = db.scalar(
+            select(Host.user_id).where(
+                Host.id == payload.host_id
+            )
+        )
+
+        participant_ids = {caller_id}
+
+        if host_user_id is not None:
+            participant_ids.add(host_user_id)
+
+        # Match the deterministic user locking order used by referrals.
+        # Account deletion acquires the same user row locks.
+        locked_participants = {}
+
+        for participant_id in sorted(participant_ids, key=str):
+            participant = db.scalar(
+                select(User)
+                .where(User.id == participant_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+
+            if participant is not None:
+                locked_participants[participant_id] = participant
+
+        caller = locked_participants.get(caller_id)
+
+        if caller is None:
+            raise LocalizedHTTPException(
+                401,
+                "call.caller_inactive",
+            )
+
+        # Acquire the host profile lock after participant account locks.
         host = db.execute(
             select(Host)
             .where(Host.id == payload.host_id)
@@ -48,16 +82,17 @@ def _prepare_call(
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
 
+        # Reject if host ownership changed during lock acquisition.
+        if host is not None and host.user_id != host_user_id:
+            raise LocalizedHTTPException(
+                409,
+                "call.host_unavailable",
+            )
+
         if getattr(caller, "blocked_at", None) is not None:
             raise HTTPException(
                 status_code=403,
                 detail="This account is blocked.",
-            )
-
-        if getattr(caller, "deleted_at", None) is not None:
-            raise LocalizedHTTPException(
-                403,
-                "auth.account_inactive",
             )
 
         if not caller.is_active:
@@ -67,6 +102,12 @@ def _prepare_call(
             )
 
         # BIGNEXT-35: Prevent suspended callers from starting calls.
+        if is_account_pending_deletion(caller) or is_account_deleted(caller):
+            raise LocalizedHTTPException(
+                403,
+                "account_deletion.not_allowed",
+            )
+
         if is_account_suspended(caller):
             raise LocalizedHTTPException(
                 403,
@@ -79,11 +120,7 @@ def _prepare_call(
                 "host.not_found",
             )
 
-        host_user = db.get(
-            User,
-            host.user_id,
-            populate_existing=True,
-        )
+        host_user = locked_participants.get(host.user_id)
 
         if host.user_id == caller.id:
             raise LocalizedHTTPException(
@@ -95,7 +132,6 @@ def _prepare_call(
             not host_user
             or not host_user.is_active
             or getattr(host_user, "blocked_at", None) is not None
-            or getattr(host_user, "deleted_at", None) is not None
         ):
             raise LocalizedHTTPException(
                 400,
@@ -103,7 +139,7 @@ def _prepare_call(
             )
 
         # BIGNEXT-35: Prevent direct calls to suspended hosts.
-        if is_account_suspended(host_user):
+        if not is_account_access_allowed(host_user):
             raise LocalizedHTTPException(
                 409,
                 "call.host_unavailable",
@@ -253,6 +289,12 @@ def _ring_call(
                 "call.caller_inactive",
             )
 
+        if is_account_pending_deletion(caller) or is_account_deleted(caller):
+            raise LocalizedHTTPException(
+                403,
+                "account_deletion.not_allowed",
+            )
+
         if is_account_suspended(caller):
             raise LocalizedHTTPException(
                 403,
@@ -279,10 +321,8 @@ def _ring_call(
 
         if (
             host_user is None
-            or not host_user.is_active
             or getattr(host_user, "blocked_at", None) is not None
-            or getattr(host_user, "deleted_at", None) is not None
-            or is_account_suspended(host_user)
+            or not is_account_access_allowed(host_user)
         ):
             raise LocalizedHTTPException(
                 409,
@@ -395,10 +435,17 @@ def _host_for_user(
         raise LocalizedHTTPException(404, "host.profile_not_found")
     if not host.is_active:
         raise LocalizedHTTPException(400, "call.host_inactive")
+    user = db.get(User, user_id, populate_existing=True)
+    if getattr(user, "blocked_at", None) is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is blocked.",
+        )
     if check_account:
-        user = db.get(User, user_id, populate_existing=True)
         if user is None or not user.is_active:
             raise LocalizedHTTPException(403, "auth.account_inactive")
+        if is_account_pending_deletion(user) or is_account_deleted(user):
+            raise LocalizedHTTPException(403, "account_deletion.not_allowed")
         if is_account_suspended(user):
             raise LocalizedHTTPException(403, "auth.account_suspended")
     return host
@@ -425,7 +472,11 @@ def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, a
         if action == "accept":
             _host_for_user(db, user_id)
             caller = db.get(User, call.caller_id, populate_existing=True)
-            if caller is None or not caller.is_active or is_account_suspended(caller):
+            if (
+                caller is None
+                or getattr(caller, "blocked_at", None) is not None
+                or not is_account_access_allowed(caller)
+            ):
                 raise LocalizedHTTPException(409, "call.not_accepted")
 
         call.status = "accepted" if action == "accept" else "rejected"
@@ -476,6 +527,9 @@ def _incoming_calls(db: Session, user_id: uuid.UUID):
             Call.status == "ringing",
             Call.expires_at > now,
             User.is_active.is_(True),
+            User.blocked_at.is_(None),
+            User.is_deletion_requested.is_(False),
+            User.deleted_at.is_(None),
             or_(User.suspended_until.is_(None), User.suspended_until <= now),
         )
         .order_by(Call.created_at)
@@ -666,6 +720,18 @@ def _participant_for_call(
             "auth.account_inactive",
         )
 
+    if getattr(current_user, "blocked_at", None) is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is blocked.",
+        )
+
+    if is_account_pending_deletion(current_user) or is_account_deleted(current_user):
+        raise LocalizedHTTPException(
+            403,
+            "account_deletion.not_allowed",
+        )
+
     if is_account_suspended(current_user):
         raise LocalizedHTTPException(
             403,
@@ -706,8 +772,8 @@ def _participant_for_call(
 
     if (
         other_user is None
-        or not other_user.is_active
-        or is_account_suspended(other_user)
+        or getattr(other_user, "blocked_at", None) is not None
+        or not is_account_access_allowed(other_user)
     ):
         raise LocalizedHTTPException(
             409,

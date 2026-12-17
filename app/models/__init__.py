@@ -15,6 +15,13 @@ from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.models.support_ticket import SupportTicket, SupportTicketSubject
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.promotional_offer import (
+    OfferRuleConfig,
+    OfferSettings,
+    PersonalizedOfferEvent,
+    PromotionalOffer,
+    UserPersonalizedOffer,
+)
 from app.models.referral import ReferralCode, Referral, ReferralReward
 from app.models.user_profile import UserProfile
 from app.models.user_report import UserReport, ReportReason, ReportStatus
@@ -34,6 +41,11 @@ __all__ = [
     "CallHistory",
     "Wallet",
     "CoinPackage",
+    "OfferRuleConfig",
+    "OfferSettings",
+    "PersonalizedOfferEvent",
+    "PromotionalOffer",
+    "UserPersonalizedOffer",
     "OutboxEvent",
     "WalletTransaction",
     "HostEarning",

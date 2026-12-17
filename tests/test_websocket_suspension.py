@@ -32,6 +32,9 @@ def suspension_environment(monkeypatch):
         id=user_id,
         is_active=True,
         suspended_until=None,
+        is_deletion_requested=False,
+        deleted_at=None,
+        tokens_invalidated_at=None,
     )
 
     host = SimpleNamespace(
@@ -78,7 +81,7 @@ def suspension_environment(monkeypatch):
 
     presence = SimpleNamespace(
         consume_websocket_ticket=AsyncMock(
-            return_value=user_id
+            return_value=(user_id, None)
         ),
         subscribe_host_events=AsyncMock(
             return_value=pubsub
@@ -648,3 +651,248 @@ def test_connected_host_database_failure(
         )
 
     env.presence.heartbeat.assert_not_awaited()
+
+# ---------------------------------------------------------
+# Account deletion and WebSocket authentication
+# ---------------------------------------------------------
+
+
+def set_websocket_deletion_state(env, state):
+    now = datetime.now(timezone.utc)
+
+    env.user.tokens_invalidated_at = now
+    env.user.is_deletion_requested = state in (
+        "pending",
+        "expired",
+    )
+    env.user.is_active = state != "deleted"
+    env.user.deleted_at = now if state == "deleted" else None
+    env.user.scheduled_deletion_at = (
+        now - timedelta(days=1)
+        if state == "expired"
+        else now + timedelta(days=30)
+    )
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["pending", "expired", "deleted"],
+)
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_account_deletion_websocket_rejected(
+    suspension_environment,
+    state,
+    language,
+):
+    env = suspension_environment
+    set_websocket_deletion_state(env, state)
+
+    # Use the current cutoff to isolate account eligibility.
+    env.presence.consume_websocket_ticket.return_value = (
+        env.user_id,
+        env.user.tokens_invalidated_at,
+    )
+
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with env.client.websocket_connect(
+            f"{WS_URL}&language={language}"
+        ):
+            pass
+
+    assert exc.value.code == 4403
+    assert exc.value.reason == (
+        host_presence._localized_close_reason(
+            "ws.active_host_required",
+            language,
+        )
+    )
+
+    env.presence.register_connection.assert_not_awaited()
+    env.presence.subscribe_host_events.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "state",
+    ["pending", "expired", "deleted"],
+)
+@pytest.mark.parametrize(
+    "client_event",
+    [
+        {"event": "heartbeat"},
+        {
+            "event": "set_availability",
+            "data": {"accepting_calls": True},
+        },
+        {"event": "set_away"},
+    ],
+)
+def test_account_deletion_connected_host_blocked(
+    suspension_environment,
+    state,
+    client_event,
+):
+    env = suspension_environment
+
+    with env.client.websocket_connect(WS_URL) as websocket:
+        assert (
+            websocket.receive_json()["event"]
+            == "presence_connected"
+        )
+
+        set_websocket_deletion_state(env, state)
+
+        websocket.send_json(client_event)
+
+        assert_socket_closed(
+            websocket,
+            env,
+            4403,
+            "ws.active_host_required",
+        )
+
+    env.presence.heartbeat.assert_not_awaited()
+    env.presence.set_host_availability.assert_not_awaited()
+    env.presence.set_host_away.assert_not_awaited()
+
+
+def test_account_deletion_idle_socket_disconnected(
+    suspension_environment,
+    monkeypatch,
+):
+    env = suspension_environment
+
+    monkeypatch.setattr(
+        host_presence,
+        "_ACCOUNT_RECHECK_SECONDS",
+        0.1,
+    )
+
+    with env.client.websocket_connect(WS_URL) as websocket:
+        assert (
+            websocket.receive_json()["event"]
+            == "presence_connected"
+        )
+
+        set_websocket_deletion_state(env, "pending")
+
+        assert env.connection_closed.wait(timeout=5)
+
+        assert_socket_closed(
+            websocket,
+            env,
+            4403,
+            "ws.active_host_required",
+        )
+
+
+def test_account_deletion_recovered_old_ticket_rejected(
+    suspension_environment,
+):
+    env = suspension_environment
+
+    set_websocket_deletion_state(env, "pending")
+
+    # Simulate recovery without resetting authentication cutoff.
+    env.user.is_deletion_requested = False
+
+    with pytest.raises(WebSocketDisconnect) as exc:
+        with env.client.websocket_connect(WS_URL):
+            pass
+
+    assert exc.value.code == 4403
+    env.presence.register_connection.assert_not_awaited()
+
+
+def test_account_deletion_recovered_fresh_ticket_allowed(
+    suspension_environment,
+):
+    env = suspension_environment
+
+    set_websocket_deletion_state(env, "pending")
+    env.user.is_deletion_requested = False
+
+    env.presence.consume_websocket_ticket.return_value = (
+        env.user_id,
+        env.user.tokens_invalidated_at,
+    )
+
+    with env.client.websocket_connect(WS_URL) as websocket:
+        assert (
+            websocket.receive_json()["event"]
+            == "presence_connected"
+        )
+
+        websocket.send_json({"event": "heartbeat"})
+
+        assert (
+            websocket.receive_json()["event"]
+            == "heartbeat_ack"
+        )
+
+        websocket.close(code=1000)
+
+        assert_connection_cleanup(env)
+
+
+def test_account_deletion_recovered_old_socket_rejected(
+    suspension_environment,
+):
+    env = suspension_environment
+
+    with env.client.websocket_connect(WS_URL) as websocket:
+        assert (
+            websocket.receive_json()["event"]
+            == "presence_connected"
+        )
+
+        set_websocket_deletion_state(env, "pending")
+
+        # Account is recovered before the next socket check.
+        env.user.is_deletion_requested = False
+
+        websocket.send_json({"event": "heartbeat"})
+
+        assert_socket_closed(
+            websocket,
+            env,
+            4403,
+            "ws.active_host_required",
+        )
+
+    env.presence.heartbeat.assert_not_awaited()
+
+
+def test_account_deletion_server_event_blocked(
+    suspension_environment,
+):
+    env = suspension_environment
+    event_ready = Event()
+
+    async def get_server_event(**kwargs):
+        while not event_ready.is_set():
+            await asyncio.sleep(0.01)
+
+        return {
+            "type": "message",
+            "data": '{"event":"incoming_call","data":{}}',
+        }
+
+    env.pubsub.get_message.side_effect = get_server_event
+
+    with env.client.websocket_connect(WS_URL) as websocket:
+        assert (
+            websocket.receive_json()["event"]
+            == "presence_connected"
+        )
+
+        set_websocket_deletion_state(env, "pending")
+        event_ready.set()
+
+        assert env.connection_closed.wait(timeout=5)
+
+        assert_socket_closed(
+            websocket,
+            env,
+            4403,
+            "ws.active_host_required",
+        )
