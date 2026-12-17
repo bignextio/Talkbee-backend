@@ -29,7 +29,7 @@ DEADLINE = datetime(
 )
 
 FORMATTED_DEADLINE = (
-    "2027-01-14 10:30:00.000000 UTC"
+    "14 January 2027, 10:30 AM UTC"
 )
 
 
@@ -236,14 +236,13 @@ def test_negative_timezone_conversion():
     ) == FORMATTED_DEADLINE
 
 
-def test_deadline_microseconds_preserved():
-    deadline = DEADLINE.replace(
-        microsecond=123456
-    )
-
+def test_deadline_drops_seconds_and_uses_12_hour_clock():
     assert format_recovery_deadline(
-        deadline
-    ) == "2027-01-14 10:30:00.123456 UTC"
+        datetime(2027, 1, 15, 12, 27, 54, 425550, tzinfo=timezone.utc)
+    ) == "15 January 2027, 12:27 PM UTC"
+    assert format_recovery_deadline(
+        datetime(2027, 3, 1, 0, 5, tzinfo=timezone.utc)
+    ) == "1 March 2027, 12:05 AM UTC"
 
 
 def test_deadline_conversion_crosses_date():
@@ -258,7 +257,7 @@ def test_deadline_conversion_crosses_date():
 
     assert format_recovery_deadline(
         deadline
-    ) == "2027-01-13 19:30:00.000000 UTC"
+    ) == "13 January 2027, 7:30 PM UTC"
 
 
 @pytest.mark.parametrize(

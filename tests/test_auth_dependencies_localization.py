@@ -142,7 +142,7 @@ def test_current_user_account_localization(
     monkeypatch.setattr(
         dependencies,
         "decode_access_token_claims",
-        Mock(return_value={"sub": str(user_id), "iat": 0}),
+        Mock(return_value={"sub": str(user_id), "iat": 0, "ver": 0}),
     )
 
     if scenario == "missing_user":
@@ -223,7 +223,7 @@ def test_profile_response_localization(
     monkeypatch.setattr(
         dependencies,
         "decode_access_token_claims",
-        Mock(return_value={"sub": str(user_id), "iat": 0}),
+        Mock(return_value={"sub": str(user_id), "iat": 0, "ver": 0}),
     )
 
     db.get.return_value = (

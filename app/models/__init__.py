@@ -23,9 +23,7 @@ from app.models.promotional_offer import (
     UserPersonalizedOffer,
 )
 from app.models.referral import ReferralCode, Referral, ReferralReward
-from app.models.user import User
 from app.models.user_profile import UserProfile
-from app.models.host import Host
 from app.models.user_report import UserReport, ReportReason, ReportStatus
 from app.models.report_moderation_action import (
     ModerationAction,
@@ -54,9 +52,7 @@ __all__ = [
     "LiveKitWebhookEvent",
     "SupportTicket",
     "SupportTicketSubject",
-    "User",
     "UserProfile",
-    "Host",
     "UserReport",
     "ReportReason",
     "ReportStatus",

@@ -1,6 +1,9 @@
 """PostgreSQL account deletion concurrency tests."""
 
 from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+import time
 from uuid import uuid4
 
 import pytest
@@ -10,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import settings
 from app.core.recovery_security import create_recovery_token
+from app.api.routes.admin_app_users import _apply_admin_deletion
 from app.models.user import User
 from app.services import account_deletion_service as service
 
@@ -84,11 +88,14 @@ def sessions():
                     user = first.get(User, uid)
 
                     if user is not None:
-                        assert user.email.startswith(
-                            "deletion-concurrency-"
+                        assert (
+                            user.email.startswith("deletion-concurrency-")
+                            and user.email.endswith("@example.com")
+                            and user.name == "Synthetic concurrency test"
+                        ) or (
+                            user.email == f"deleted+{uid}@invalid.talkbee"
+                            and user.name == "Deleted user"
                         )
-                        assert user.email.endswith("@example.com")
-                        assert user.name == "Synthetic concurrency test"
 
                         first.execute(
                             text(
@@ -213,6 +220,61 @@ def test_recovery_wins_before_deadline(sessions, monkeypatch):
     assert user.is_active is True
     assert user.is_deletion_requested is False
     assert user.deleted_at is None
+
+
+def test_admin_deletion_serializes_with_concurrent_recovery(sessions):
+    """Recovery waiting behind admin deletion must observe terminal state."""
+
+    first, second, make_user = sessions
+    uid, requested = make_user(expired=False)
+    recovery_token = create_recovery_token(uid, requested)
+
+    _apply_admin_deletion(first, uid)
+
+    second.execute(text("SET LOCAL lock_timeout = '8s'"))
+    second.execute(text("SET LOCAL statement_timeout = '10s'"))
+    second_pid = second.scalar(text("SELECT pg_backend_pid()"))
+    started = Event()
+
+    def recover():
+        started.set()
+        try:
+            service.cancel_account_deletion_with_token(
+                second,
+                recovery_token,
+            )
+        except service.AccountAlreadyDeletedError:
+            second.rollback()
+            return "admin_deletion_won"
+        return "recovery_won"
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(recover)
+        assert started.wait(timeout=2)
+
+        deadline = time.monotonic() + 5
+        blocked_on_lock = False
+        while time.monotonic() < deadline:
+            wait_event = first.scalar(
+                text(
+                    "SELECT wait_event_type FROM pg_stat_activity "
+                    "WHERE pid = :pid"
+                ),
+                {"pid": second_pid},
+            )
+            if wait_event == "Lock":
+                blocked_on_lock = True
+                break
+            time.sleep(0.02)
+
+        assert blocked_on_lock, "Recovery did not wait on the locked user row."
+        first.commit()
+        assert future.result(timeout=5) == "admin_deletion_won"
+
+    user = first.get(User, uid)
+    assert user.deleted_at is not None
+    assert user.is_deletion_requested is False
+    assert user.is_active is False
 
 
 def test_recovery_rejected_after_deadline(sessions):

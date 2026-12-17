@@ -31,7 +31,10 @@ JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(
 )
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(user_id: UUID, token_version: int = 0) -> str:
+    if isinstance(token_version, bool) or not isinstance(token_version, int) or token_version < 0:
+        raise ValueError("token_version must be a non-negative integer")
+
     now = datetime.now(timezone.utc)
 
     expires_at = now + timedelta(
@@ -46,6 +49,7 @@ def create_access_token(user_id: UUID) -> str:
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
         "token_type": "access",
+        "ver": token_version,
     }
 
     return jwt.encode(
@@ -53,7 +57,6 @@ def create_access_token(user_id: UUID) -> str:
         JWT_SECRET_KEY,
         algorithm=JWT_ALGORITHM,
     )
-
 
 def _datetime_to_microseconds(value: datetime) -> int:
     """Convert an aware datetime to Unix microseconds."""
@@ -78,7 +81,6 @@ def _datetime_to_microseconds(value: datetime) -> int:
 
 def decode_access_token_claims(token: str) -> dict:
     """Validate a user access token and return its claims."""
-
     payload = jwt.decode(
         token,
         JWT_SECRET_KEY,
@@ -129,7 +131,18 @@ def decode_access_token_claims(token: str) -> dict:
                 "Invalid precise token issuance timestamp"
             )
 
+    token_version = payload.get("ver", 0)
+    if type(token_version) is not int or token_version < 0:
+        raise jwt.InvalidTokenError("Invalid access token version")
+
     return payload
+
+
+def decode_access_token_state(token: str) -> tuple[UUID, int]:
+    """Return the subject and token version from a verified app-user token."""
+
+    payload = decode_access_token_claims(token)
+    return UUID(payload["sub"]), payload.get("ver", 0)
 
 
 def decode_access_token(token: str) -> UUID:

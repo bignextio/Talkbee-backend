@@ -120,6 +120,34 @@ def test_recovery_flow(client, db, pending, language):
     assert r.status_code == 409, r.text
     db.commit.assert_called_once()
 
+
+def test_blocked_user_can_recover_without_receiving_a_session(
+    client, pending
+):
+    """Recovery preserves the administrative block and requires fresh login."""
+
+    blocked_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    pending.blocked_at = blocked_at
+
+    status = client.post(
+        BASE + "/recovery-status",
+        json={"id_token": "mock-google"},
+    )
+    assert status.status_code == 200, status.text
+    recovery_token = status.json()["data"]["recovery_token"]
+    assert recovery_token
+
+    recovered = client.post(
+        BASE + "/cancel-deletion",
+        json={"recovery_token": recovery_token},
+    )
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["data"]["requires_login"] is True
+    assert "access_token" not in recovered.json()["data"]
+    assert "refresh_token" not in recovered.json()["data"]
+    assert pending.blocked_at == blocked_at
+    assert pending.is_deletion_requested is False
+
 @pytest.mark.parametrize('language', LANGUAGES)
 def test_invalid_token(client, db, language):
     r = client.post(BASE+'/cancel-deletion', json={'recovery_token':'invalid'}, headers={'Accept-Language':language})

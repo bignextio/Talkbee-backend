@@ -89,6 +89,12 @@ def _prepare_call(
                 "call.host_unavailable",
             )
 
+        if getattr(caller, "blocked_at", None) is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="This account is blocked.",
+            )
+
         if not caller.is_active:
             raise LocalizedHTTPException(
                 401,
@@ -122,7 +128,11 @@ def _prepare_call(
                 "call.self_call_not_allowed",
             )
 
-        if not host_user or not host_user.is_active:
+        if (
+            not host_user
+            or not host_user.is_active
+            or getattr(host_user, "blocked_at", None) is not None
+        ):
             raise LocalizedHTTPException(
                 400,
                 "call.host_inactive",
@@ -134,7 +144,6 @@ def _prepare_call(
                 409,
                 "call.host_unavailable",
             )
-
         if not host.is_active:
             raise LocalizedHTTPException(
                 400,
@@ -268,7 +277,13 @@ def _ring_call(
             populate_existing=True,
         )
 
-        if caller is None or not caller.is_active:
+        if caller is not None and getattr(caller, "blocked_at", None) is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="This account is blocked.",
+            )
+
+        if caller is None or getattr(caller, "deleted_at", None) is not None or not caller.is_active:
             raise LocalizedHTTPException(
                 401,
                 "call.caller_inactive",
@@ -306,6 +321,7 @@ def _ring_call(
 
         if (
             host_user is None
+            or getattr(host_user, "blocked_at", None) is not None
             or not is_account_access_allowed(host_user)
         ):
             raise LocalizedHTTPException(
@@ -419,8 +435,13 @@ def _host_for_user(
         raise LocalizedHTTPException(404, "host.profile_not_found")
     if not host.is_active:
         raise LocalizedHTTPException(400, "call.host_inactive")
+    user = db.get(User, user_id, populate_existing=True)
+    if getattr(user, "blocked_at", None) is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is blocked.",
+        )
     if check_account:
-        user = db.get(User, user_id, populate_existing=True)
         if user is None or not user.is_active:
             raise LocalizedHTTPException(403, "auth.account_inactive")
         if is_account_pending_deletion(user) or is_account_deleted(user):
@@ -451,7 +472,11 @@ def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, a
         if action == "accept":
             _host_for_user(db, user_id)
             caller = db.get(User, call.caller_id, populate_existing=True)
-            if caller is None or not is_account_access_allowed(caller):
+            if (
+                caller is None
+                or getattr(caller, "blocked_at", None) is not None
+                or not is_account_access_allowed(caller)
+            ):
                 raise LocalizedHTTPException(409, "call.not_accepted")
 
         call.status = "accepted" if action == "accept" else "rejected"
@@ -502,6 +527,7 @@ def _incoming_calls(db: Session, user_id: uuid.UUID):
             Call.status == "ringing",
             Call.expires_at > now,
             User.is_active.is_(True),
+            User.blocked_at.is_(None),
             User.is_deletion_requested.is_(False),
             User.deleted_at.is_(None),
             or_(User.suspended_until.is_(None), User.suspended_until <= now),
@@ -694,6 +720,12 @@ def _participant_for_call(
             "auth.account_inactive",
         )
 
+    if getattr(current_user, "blocked_at", None) is not None:
+        raise HTTPException(
+            status_code=403,
+            detail="This account is blocked.",
+        )
+
     if is_account_pending_deletion(current_user) or is_account_deleted(current_user):
         raise LocalizedHTTPException(
             403,
@@ -740,6 +772,7 @@ def _participant_for_call(
 
     if (
         other_user is None
+        or getattr(other_user, "blocked_at", None) is not None
         or not is_account_access_allowed(other_user)
     ):
         raise LocalizedHTTPException(

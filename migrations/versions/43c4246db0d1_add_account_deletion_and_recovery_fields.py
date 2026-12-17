@@ -126,7 +126,7 @@ def downgrade() -> None:
     )
 
     op.drop_column("users", "tokens_invalidated_at")
-    op.drop_column("users", "deleted_at")
+    # Shared with user management; retain this column and its historical data.
     op.drop_column("users", "deletion_feedback")
     op.drop_column("users", "deletion_reason")
     op.drop_column("users", "scheduled_deletion_at")

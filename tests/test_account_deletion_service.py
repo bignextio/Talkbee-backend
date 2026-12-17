@@ -220,6 +220,29 @@ def test_cancel_account_deletion(
     assert user.is_active is True
 
 
+def test_blocked_user_can_recover_without_removing_block(
+    db, user, deletion_request
+):
+    """Recovery cancels deletion but preserves administrative blocking."""
+
+    request_account_deletion(
+        db,
+        user.id,
+        deletion_request,
+        otp_service=Mock(spec_set=["consume_authorization"]),
+    )
+    blocked_at = datetime.now(timezone.utc)
+    user.blocked_at = blocked_at
+    db.flush()
+
+    result = cancel_account_deletion_with_token(db, _token(user))
+
+    assert result.requires_login is True
+    assert user.is_deletion_requested is False
+    assert user.blocked_at == blocked_at
+    assert user.is_active is True
+
+
 def test_recovery_preserves_token_invalidation(
     db, user, deletion_request
 ):
