@@ -1,14 +1,15 @@
+import bcrypt
+import jwt
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
-
-import bcrypt
-import jwt
+from datetime import date
+from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
 from app.core.admin_dependencies import get_current_admin
 from app.core.admin_Permissions import require_permission
 from app.core.database import get_db
@@ -18,6 +19,12 @@ from app.models.admin_audit_log import AdminAuditLog
 from app.models.admin_user import AdminUser
 from app.services.admin_auth_service import register_admin_refresh_token, revoke_admin_refresh_token
 from app.services.admin_audit_service import record_admin_write
+from app.schemas.admin_app_users import AdminAppUserListResponse
+
+from app.services.admin_app_user_service import (
+    export_admin_app_users_csv,
+    list_admin_app_users,
+)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
 _login_attempts: dict[str, deque[datetime]] = defaultdict(deque)
@@ -240,3 +247,179 @@ def audit_logs(admin_id: UUID | None = Query(None, description="Filter by acting
     if date_to is not None: query = query.where(AdminAuditLog.created_at <= date_to)
     rows = db.scalars(query.order_by(AdminAuditLog.created_at.desc())).all()
     return [{"id": r.id, "admin_id": r.admin_id, "action": r.action, "target_type": r.target_type, "target_id": r.target_id, "before_json": r.before_json, "after_json": r.after_json, "ip_address": r.ip_address, "created_at": r.created_at} for r in rows]
+
+@router.get(
+    "/users",
+    response_model=AdminAppUserListResponse,
+    summary="List app users",
+    description=(
+        "Requires a Bearer access token and the users.read permission. Request body: none. "
+        "Search and filters can be combined. "
+        "Pagination totals count all matching users. The default order is newest "
+        "signup first, with user ID used to break ties."
+    ),
+    responses={
+        401: {"description": "A valid admin access token is required."},
+        403: {"description": "The admin lacks the users.read permission."},
+        422: {"description": "Invalid query parameter or signup date range."},
+    },
+)
+def get_admin_app_users(
+    request: Request,
+    admin: AdminUser = Depends(require_permission("users.read")),
+    page: int = Query(default=1, ge=1, description="One-based page number."),
+    limit: int = Query(default=20, ge=1, le=100, description="Users per page."),
+    search: str | None = Query(
+        default=None,
+        description="Partial name, email, or phone, or an exact user UUID.",
+    ),
+    status: Literal["active", "inactive", "blocked", "deleted"] | None = Query(
+        default=None,
+        description="Filter by account status.",
+    ),
+    signup_from: date | None = Query(
+        default=None,
+        description="Include users who signed up on or after this UTC date.",
+    ),
+    signup_to: date | None = Query(
+        default=None,
+        description="Include users who signed up on or before this UTC date.",
+    ),
+    language: str | None = Query(
+        default=None,
+        description="Preferred language code, for example en or hi.",
+    ),
+    has_wallet_balance: bool | None = Query(
+        default=None,
+        description="True for a positive coin balance. False for zero coins or no wallet.",
+    ),
+    sort_by: Literal["created_at", "name", "email"] = Query(
+        default="created_at",
+        description="Field used to sort the results.",
+    ),
+    sort_order: Literal["asc", "desc"] = Query(
+        default="desc",
+        description="Sort direction.",
+    ),
+    db: Session = Depends(get_db),
+) -> AdminAppUserListResponse:
+    if signup_from and signup_to and signup_from > signup_to:
+        raise HTTPException(
+            status_code=422,
+            detail="signup_from must be on or before signup_to.",
+        )
+
+    data = list_admin_app_users(
+        db,
+        page=page,
+        limit=limit,
+        search=search,
+        status=status,
+        signup_from=signup_from,
+        signup_to=signup_to,
+        language=language,
+        has_wallet_balance=has_wallet_balance,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
+    record_admin_write(
+        db,
+        admin_id=admin.id,
+        action="user.list",
+        target_type="user_search",
+        after={
+            "search": search,
+            "status": status,
+            "signup_from": signup_from.isoformat() if signup_from else None,
+            "signup_to": signup_to.isoformat() if signup_to else None,
+            "language": language,
+            "has_wallet_balance": has_wallet_balance,
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_order": sort_order,
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+    db.commit()
+    return AdminAppUserListResponse(message="Users retrieved successfully", data=data)
+
+
+@router.get(
+    "/users/export",
+    summary="Export app users as CSV",
+    description=(
+        "Download all matching users in the selected order as CSV. Requires a Bearer access token "
+        "and users.read permission. Request body: none. Signup dates are inclusive UTC dates."
+    ),
+    response_class=Response,
+    responses={
+        200: {
+            "description": "CSV download of matching users.",
+            "content": {
+                "text/csv": {
+                    "schema": {"type": "string"},
+                    "example": "id,name,email,phone,status,preferred_language,created_at,has_wallet_balance\n",
+                }
+            },
+        },
+        401: {"description": "Admin authentication required."},
+        403: {"description": "The admin lacks users.read."},
+        422: {"description": "Invalid query parameter or signup date range."},
+    },
+)
+def download_admin_app_users_csv(
+    request: Request,
+    admin: AdminUser = Depends(require_permission("users.read")),
+    search: str | None = Query(default=None, description="Partial name, email, phone, or exact user UUID."),
+    status: Literal["active", "inactive", "blocked", "deleted"] | None = Query(default=None, description="Filter by account status."),
+    signup_from: date | None = Query(default=None, description="Inclusive earliest UTC signup date."),
+    signup_to: date | None = Query(default=None, description="Inclusive latest UTC signup date."),
+    language: str | None = Query(default=None, description="Preferred-language code, for example en or hi."),
+    has_wallet_balance: bool | None = Query(default=None, description="True for positive balance; false for zero balance or no wallet."),
+    sort_by: Literal["created_at", "name", "email"] = Query(default="created_at", description="Field used to sort the export."),
+    sort_order: Literal["asc", "desc"] = Query(default="desc", description="Sort direction."),
+    db: Session = Depends(get_db),
+) -> Response:
+    if signup_from and signup_to and signup_from > signup_to:
+        raise HTTPException(status_code=422, detail="signup_from must be on or before signup_to.")
+
+    content = export_admin_app_users_csv(
+        db,
+        search=search,
+        status=status,
+        signup_from=signup_from,
+        signup_to=signup_to,
+        language=language,
+        has_wallet_balance=has_wallet_balance,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
+    record_admin_write(
+        db,
+        admin_id=admin.id,
+        action="user.export",
+        target_type="user_export",
+        after={
+            "search": search,
+            "status": status,
+            "signup_from": signup_from.isoformat() if signup_from else None,
+            "signup_to": signup_to.isoformat() if signup_to else None,
+            "language": language,
+            "has_wallet_balance": has_wallet_balance,
+            "sort_by": sort_by,
+            "sort_order": sort_order,
+        },
+        ip_address=request.client.host if request and request.client else None,
+    )
+    db.commit()
+    return Response(
+        content=content,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="talkbee-users.csv"'},
+    )
+
+
+from app.api.routes.admin_app_users import router as admin_app_users_router
+
+router.include_router(admin_app_users_router)

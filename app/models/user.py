@@ -10,6 +10,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Integer,
     Index,
     String,
     Text,
@@ -138,6 +139,20 @@ class User(Base):
         nullable=True,
     )
 
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    last_login_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    blocked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+
     # ==================================================
     # Account deletion and 30-day recovery period
     # ==================================================
@@ -189,14 +204,15 @@ class User(Base):
         nullable=True,
     )
 
-    # ==================================================
-    # Existing referral and language functionality
-    # ==================================================
-
+    # BIGNEXT-40: Referral claim expiry.
     referral_claim_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
+
+    # ==================================================
+    # Existing referral and language functionality
+    # ==================================================
 
     # BIGNEXT-40: Multi-language support
     preferred_language: Mapped[str] = mapped_column(
