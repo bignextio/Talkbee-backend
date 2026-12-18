@@ -21,7 +21,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.main import app
 from app.models import Host, User
-from app.models.kyc_verification import PanVerification, UpiVerification
+from app.models.kyc_verification import PanDocument, PanVerification, UpiVerification
 from app.services import kyc_verification_service as kyc
 from app.services.cashfree_client import CashfreeClient, get_cashfree_client
 from app.services.kyc_crypto import KycCrypto
@@ -70,6 +70,8 @@ class Cashfree:
         item = self.responses[path].pop(0)
         if isinstance(item, Exception):
             raise item
+        if isinstance(item, httpx.Response):
+            return item
         status, body = item
         return httpx.Response(status, json=body)
 
@@ -332,13 +334,30 @@ def test_digilocker_consent_denied(env):
     assert response.status_code == 409
 
 
-def test_digilocker_document_verifies_pan_without_keeping_files(env):
-    session = start_digilocker(env)
-    env["cf"].queue("/digilocker/document/PAN", (200, {
+PDF = b"%PDF-1.7\n" + b"PAN ABCDE1234F JOHN SNOW " * 40 + b"\n%%EOF"
+
+
+def digilocker_document_ok(session, **extra):
+    body = {
         "reference_id": 408, "verification_id": session["verification_id"], "status": "SUCCESS", "pan": PAN,
         "type": "Individual", "dob": "02-02-1995", "name_pan_card": "JOHN SNOW", "gender": "Male",
         "xml_file": "https://files.example/x.xml", "pdf_file": "https://files.example/x.pdf",
-    }))
+    }
+    body.update(extra)
+    return 200, body
+
+
+def pan_document(env, session):
+    return env["db"].scalar(
+        select(PanDocument).join(PanVerification, PanVerification.id == PanDocument.pan_verification_id)
+        .where(PanVerification.verification_id == session["verification_id"])
+    )
+
+
+def test_digilocker_document_verifies_pan_without_keeping_files(env):
+    session = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(session))
+    env["cf"].queue("/x.pdf", httpx.Response(200, content=PDF, headers={"Content-Type": "application/pdf"}))
     response = env["api"].get(f"/api/v1/verification/pan/digilocker/{session['verification_id']}/document")
     data = response.json()["data"]
     assert data["status"] == "VERIFIED" and data["masked_pan"] == "XXXXXX234F"
@@ -347,6 +366,86 @@ def test_digilocker_document_verifies_pan_without_keeping_files(env):
         assert leaked not in response.text
     record = env["db"].scalar(select(PanVerification).where(PanVerification.verification_id == session["verification_id"]))
     assert "xml_file" not in record.provider_response and "dob" not in record.provider_response
+
+
+def test_digilocker_pan_pdf_is_stored_encrypted(env):
+    session = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(session))
+    env["cf"].queue("/x.pdf", httpx.Response(200, content=PDF))
+    response = env["api"].get(f"/api/v1/verification/pan/digilocker/{session['verification_id']}/document")
+    assert response.status_code == 200 and response.json()["data"]["status"] == "VERIFIED"
+
+    document_call = next(r for r in env["cf"].requests if r.url.path == "/verification/digilocker/document/PAN")
+    assert document_call.url.params["include_pdf"] == "true"
+    file_call = next(r for r in env["cf"].requests if r.url.path == "/x.pdf")
+    # The file host never sees the Cashfree credentials.
+    assert "x-client-secret" not in file_call.headers and "x-client-id" not in file_call.headers
+
+    document = pan_document(env, session)
+    assert document is not None and document.user_id == env["alice"].id
+    assert document.size_bytes == len(PDF) and document.content_type == "application/pdf"
+    assert PDF not in document.content_encrypted and b"ABCDE1234F" not in document.content_encrypted
+    stored = kyc.get_latest_pan_document(env["db"], user_id=env["alice"].id)
+    assert stored.content == PDF and stored.masked_pan == "XXXXXX234F"
+
+
+@pytest.mark.parametrize("file_response", [
+    httpx.Response(404, json={"message": "expired"}),
+    httpx.Response(200, content=b"<html>not a pdf</html>"),
+    httpx.Response(200, content=b"%PDF-" + b"x" * 4096),
+    httpx.ConnectError("down"),
+])
+def test_pan_pdf_failures_still_verify(env, monkeypatch, file_response):
+    monkeypatch.setattr(settings, "KYC_PAN_PDF_MAX_BYTES", 2048)
+    session = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(session))
+    env["cf"].queue("/x.pdf", file_response)
+    response = env["api"].get(f"/api/v1/verification/pan/digilocker/{session['verification_id']}/document")
+    assert response.status_code == 200 and response.json()["data"]["status"] == "VERIFIED"
+    assert pan_document(env, session) is None
+
+
+@pytest.mark.parametrize("url", [
+    None,
+    "http://files.example/x.pdf",
+    "https://127.0.0.1/x.pdf",
+    "https://10.0.0.5/x.pdf",
+    "https://localhost/x.pdf",
+    "https://user:pass@files.example/x.pdf",
+])
+def test_missing_or_unsafe_pdf_link_is_not_fetched(env, url):
+    session = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(session, pdf_file=url))
+    response = env["api"].get(f"/api/v1/verification/pan/digilocker/{session['verification_id']}/document")
+    assert response.json()["data"]["status"] == "VERIFIED"
+    assert [r for r in env["cf"].requests if r.url.path == "/x.pdf"] == []
+    assert pan_document(env, session) is None
+
+
+def test_pan_pdf_storage_can_be_turned_off(env, monkeypatch):
+    monkeypatch.setattr(settings, "KYC_STORE_PAN_PDF", False)
+    session = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(session))
+    response = env["api"].get(f"/api/v1/verification/pan/digilocker/{session['verification_id']}/document")
+    assert response.json()["data"]["status"] == "VERIFIED"
+    document_call = next(r for r in env["cf"].requests if r.url.path == "/verification/digilocker/document/PAN")
+    assert document_call.url.params["include_pdf"] == "false"
+    assert [r for r in env["cf"].requests if r.url.path == "/x.pdf"] == []
+    assert pan_document(env, session) is None
+
+
+def test_pan_pdf_not_kept_when_pan_is_linked_to_another_account(env):
+    first = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(first))
+    env["cf"].queue("/x.pdf", httpx.Response(200, content=PDF))
+    env["api"].get(f"/api/v1/verification/pan/digilocker/{first['verification_id']}/document")
+
+    env["as_user"](env["bob"])
+    second = start_digilocker(env)
+    env["cf"].queue("/digilocker/document/PAN", digilocker_document_ok(second))
+    response = env["api"].get(f"/api/v1/verification/pan/digilocker/{second['verification_id']}/document")
+    assert response.status_code == 409
+    assert pan_document(env, second) is None
 
 
 def test_digilocker_document_pending(env):

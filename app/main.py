@@ -41,6 +41,7 @@ from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
+from app.api.routes.admin_kyc import router as admin_kyc_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.referrals import router as referrals_router
 from app.api.routes.account_deletion import router as account_deletion_router
@@ -131,6 +132,7 @@ app = FastAPI(
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
+        {"name": "Admin KYC", "description": "Host identity documents kept from DigiLocker PAN verification. Requires kyc_documents.read; every download is audited."},
         {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -282,6 +284,7 @@ app.include_router(host_calls_router)
 app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
+app.include_router(admin_kyc_router)
 app.include_router(referrals_router)
 app.include_router(account_deletion_router)
 app.include_router(account_deletion_web_router)

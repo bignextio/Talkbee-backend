@@ -34,19 +34,26 @@ class KycCrypto:
         self._lookup_key = hmac.new(master, b"kyc-lookup-v1", hashlib.sha256).digest()
 
     def encrypt(self, value: str, *, context: str) -> bytes:
-        nonce = os.urandom(_NONCE_BYTES)
-        sealed = self._aead.encrypt(nonce, value.encode("utf-8"), context.encode("utf-8"))
-        return _VERSION + nonce + sealed
+        return self.encrypt_bytes(value.encode("utf-8"), context=context)
 
     def decrypt(self, blob: bytes, *, context: str) -> str:
+        return self.decrypt_bytes(blob, context=context).decode("utf-8")
+
+    def encrypt_bytes(self, value: bytes, *, context: str) -> bytes:
+        """Encrypt a file such as a DigiLocker PAN PDF."""
+
+        nonce = os.urandom(_NONCE_BYTES)
+        sealed = self._aead.encrypt(nonce, value, context.encode("utf-8"))
+        return _VERSION + nonce + sealed
+
+    def decrypt_bytes(self, blob: bytes, *, context: str) -> bytes:
         if not blob or blob[:1] != _VERSION:
             raise ValueError("Unsupported ciphertext")
         nonce = blob[1 : 1 + _NONCE_BYTES]
         try:
-            plain = self._aead.decrypt(nonce, blob[1 + _NONCE_BYTES :], context.encode("utf-8"))
+            return self._aead.decrypt(nonce, blob[1 + _NONCE_BYTES :], context.encode("utf-8"))
         except InvalidTag:
             raise ValueError("Ciphertext failed authentication") from None
-        return plain.decode("utf-8")
 
     def lookup_hash(self, value: str, *, context: str) -> str:
         message = f"{context}:{value}".encode("utf-8")
