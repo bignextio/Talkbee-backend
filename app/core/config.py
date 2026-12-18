@@ -103,6 +103,41 @@ class Settings(BaseSettings):
         default=10, gt=0, le=60
     )
 
+    # Cashfree Secure ID (PAN, DigiLocker, UPI penny drop). Paid API calls.
+    CASHFREE_CLIENT_ID: str = ""
+    CASHFREE_CLIENT_SECRET: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    CASHFREE_API_VERSION: str = Field(
+        default="2024-12-01", pattern=r"^\d{4}-\d{2}-\d{2}$"
+    )
+    CASHFREE_ENV: Literal["sandbox", "production"] = "sandbox"
+    CASHFREE_TIMEOUT: float = Field(default=30, gt=0, le=120)
+    # Where DigiLocker sends the user after consent (optional).
+    CASHFREE_DIGILOCKER_REDIRECT_URL: str = ""
+    PAN_NAME_MATCH_THRESHOLD: int = Field(default=80, ge=1, le=100)
+    UPI_NAME_MATCH_THRESHOLD: int = Field(default=80, ge=1, le=100)
+    # 64 hex characters (openssl rand -hex 32). Encrypts stored PAN and
+    # bank account numbers and keys their lookup hashes.
+    KYC_ENCRYPTION_KEY: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    # Paid verification requests per user, per kind (PAN/UPI/DigiLocker).
+    KYC_VERIFICATION_RATE_LIMIT_MAX_REQUESTS: int = Field(default=5, ge=1)
+    KYC_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=3600, ge=60)
+    # A successful result for the same PAN/VPA is reused for this long
+    # instead of paying for a new verification.
+    KYC_RESULT_REUSE_DAYS: int = Field(default=30, ge=0)
+
+    @property
+    def cashfree_verification_base_url(self) -> str:
+        host = (
+            "https://api.cashfree.com"
+            if self.CASHFREE_ENV == "production"
+            else "https://sandbox.cashfree.com"
+        )
+        return f"{host}/verification"
+
     @property
     def account_deletion_allowed_origins(self) -> list[str]:
         return [

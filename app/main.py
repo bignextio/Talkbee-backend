@@ -49,6 +49,8 @@ from app.api.routes.account_deletion_web import (
     router as account_deletion_web_router,
 )
 from app.api.routes.host_earnings import router as host_earnings_router
+from app.api.routes.kyc_verification import router as kyc_verification_router
+from app.services.cashfree_client import close_cashfree_client
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
@@ -96,8 +98,11 @@ async def lifespan(application: FastAPI):
         try:
             await redis_manager.close()
         finally:
-            if livekit_service is not None:
-                await livekit_service.aclose()
+            try:
+                if livekit_service is not None:
+                    await livekit_service.aclose()
+            finally:
+                await close_cashfree_client()
 
 
 app = FastAPI(
@@ -134,6 +139,14 @@ app = FastAPI(
         {
        "name": "Warnings",
         "description": "Retrieve warnings issued to the authenticated account."},
+        {
+            "name": "Verification",
+            "description": (
+                "Hosts only: PAN verification (direct or DigiLocker) and UPI ID verification by "
+                "penny drop for host payouts, verification history and the combined KYC status. "
+                "Uses Cashfree Secure ID; every verification needs the host's explicit consent."
+            ),
+        },
         {
             "name": "Account Deletion",
             "description": (
@@ -277,6 +290,7 @@ app.include_router(admin_reports_router)
 app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
+app.include_router(kyc_verification_router)
 
 
 # OAuth2 Redirect
