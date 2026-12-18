@@ -43,6 +43,7 @@ If the provider call succeeds but finalizing fails, the API returns `503`. The r
 | `CASHFREE_API_VERSION` | `2024-12-01` | Sent as `x-api-version`. |
 | `CASHFREE_ENV` | `sandbox` | `sandbox` → `https://sandbox.cashfree.com/verification`, `production` → `https://api.cashfree.com/verification`. |
 | `CASHFREE_TIMEOUT` | `30` | Seconds per request. |
+| `CASHFREE_UPI_CONSENT_PURPOSE` | `Verify host UPI ID for EmoTalker payouts` | Consent purpose sent with each UPI penny drop; 20–100 characters, plain words. |
 | `CASHFREE_DIGILOCKER_REDIRECT_URL` | empty | Optional page DigiLocker sends the customer back to. |
 | `PAN_NAME_MATCH_THRESHOLD` | `80` | Internal score needed for `MATCH`. |
 | `UPI_NAME_MATCH_THRESHOLD` | `80` | Same for UPI, and for PAN-name vs bank-name in the KYC status. |
@@ -150,13 +151,13 @@ Cashfree: `POST /upi/penny-drop`. The request the backend sends:
     "obtained": true,
     "type": "EXPLICIT",
     "timestamp": "2026-12-18T10:05:07Z",
-    "purpose": "EmoTalker_payout_UPI_account_verification"
+    "purpose": "Verify host UPI ID for EmoTalker payouts"
   }
 }
 ```
 
 - `timestamp` is when our server recorded the customer's consent. It's in UTC, and Cashfree requires it to be within 5 minutes of the call.
-- `purpose` uses only the characters Cashfree documents (alphanumerics `. - / & _`, 20–100 characters).
+- `purpose` comes from `CASHFREE_UPI_CONSENT_PURPOSE` (default `Verify host UPI ID for EmoTalker payouts`, 20–100 characters). Use plain words: Cashfree rejected an underscore-joined value with `400 purpose_value_invalid`, even though its docs list `_` as allowed.
 - `verification_id` is unique per request. Cashfree rejects a reused one with `409`, and the docs say to retry a `502` with a new one, which happens only if the customer submits again.
 
 ```bash

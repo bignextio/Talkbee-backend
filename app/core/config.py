@@ -113,6 +113,14 @@ class Settings(BaseSettings):
     )
     CASHFREE_ENV: Literal["sandbox", "production"] = "sandbox"
     CASHFREE_TIMEOUT: float = Field(default=30, gt=0, le=120)
+    # Consent purpose sent with each UPI penny drop (Cashfree: 20-100 chars).
+    # Plain words and spaces, like Cashfree's own example.
+    CASHFREE_UPI_CONSENT_PURPOSE: str = Field(
+        default="Verify host UPI ID for EmoTalker payouts",
+        min_length=20,
+        max_length=100,
+        pattern=r"^[A-Za-z0-9 .&/_-]+$",
+    )
     # Where DigiLocker sends the user after consent (optional).
     CASHFREE_DIGILOCKER_REDIRECT_URL: str = ""
     PAN_NAME_MATCH_THRESHOLD: int = Field(default=80, ge=1, le=100)
