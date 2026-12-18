@@ -481,7 +481,7 @@ def test_upi_in_flight_request_blocks_a_second_paid_call(env):
     db.add(UpiVerification(
         user_id=env["alice"].id, verification_id=kyc.new_verification_id("upi"), merchant_user_id=str(env["alice"].id),
         vpa="other@ybl", customer_name="John Snow", verification_status="PENDING", environment="sandbox",
-        consent_given=True, consent_timestamp=datetime.now(timezone.utc), consent_purpose=kyc.UPI_CONSENT_PURPOSE,
+        consent_given=True, consent_timestamp=datetime.now(timezone.utc), consent_purpose=settings.CASHFREE_UPI_CONSENT_PURPOSE,
     ))
     db.commit()
     response = env["api"].post("/api/v1/verification/upi", json=UPI_BODY)

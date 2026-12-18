@@ -29,8 +29,6 @@ from app.services.name_matching import EXACT_MATCH, MATCH, UNAVAILABLE, match_na
 
 logger = logging.getLogger(__name__)
 
-# Cashfree: 20-100 characters; alphanumerics . - / & _ only (no spaces).
-UPI_CONSENT_PURPOSE = "EmoTalker_payout_UPI_account_verification"
 # Cashfree DigiLocker: purpose and company_name at most 50 characters.
 DIGILOCKER_PURPOSE = "PAN verification for EmoTalker"
 DIGILOCKER_COMPANY = "EmoTalker"
@@ -552,7 +550,7 @@ def prepare_upi_verification(
             environment=environment,
             consent_given=True,
             consent_timestamp=consent_at,
-            consent_purpose=UPI_CONSENT_PURPOSE,
+            consent_purpose=config.CASHFREE_UPI_CONSENT_PURPOSE,
         )
         db.add(record)
         db.commit()
