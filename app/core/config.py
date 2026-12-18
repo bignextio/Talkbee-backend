@@ -136,6 +136,10 @@ class Settings(BaseSettings):
     # A successful result for the same PAN/VPA is reused for this long
     # instead of paying for a new verification.
     KYC_RESULT_REUSE_DAYS: int = Field(default=30, ge=0)
+    # Keep the DigiLocker-issued PAN PDF (encrypted) when a host verifies
+    # through DigiLocker. Cashfree's link to it expires after 48 hours.
+    KYC_STORE_PAN_PDF: bool = True
+    KYC_PAN_PDF_MAX_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
 
     @property
     def cashfree_verification_base_url(self) -> str:

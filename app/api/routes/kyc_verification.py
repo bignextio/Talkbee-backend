@@ -41,9 +41,11 @@ from app.services import kyc_verification_service as kyc
 from app.services.cashfree_client import (
     CashfreeAPIError,
     CashfreeClient,
+    CashfreeFileError,
     CashfreeNotConfiguredError,
     get_cashfree_client,
 )
+from app.services.kyc_crypto import KycCryptoConfigurationError
 from app.services.kyc_validation import (
     KycValidationError,
     normalize_customer_name,
@@ -373,7 +375,10 @@ async def digilocker_status(
     description=(
         "Fetch the PAN the customer shared through DigiLocker and complete the verification. "
         "Returns the masked PAN, PAN name and category only: no document files, date of birth "
-        "or gender are returned or stored. Status stays PENDING until the customer finishes."
+        "or gender are returned, and date of birth and gender are not stored. When "
+        "KYC_STORE_PAN_PDF is on, the DigiLocker-issued PAN PDF is kept encrypted for admin "
+        "review; if it cannot be fetched the verification still completes. Status stays "
+        "PENDING until the customer finishes."
     ),
     responses=_responses(404, 409, 410, 422, 502, 503, 504),
 )
@@ -403,7 +408,11 @@ async def digilocker_document(
         response = await client.request(
             "GET",
             "/digilocker/document/PAN",
-            params={"verification_id": verification_id},
+            params={
+                "verification_id": verification_id,
+                # Cashfree returns the DigiLocker-signed PDF as a 48-hour link.
+                "include_pdf": "true" if settings.KYC_STORE_PAN_PDF else "false",
+            },
             accepted_statuses=(200, 202),
         )
     except CashfreeAPIError as exc:
@@ -419,7 +428,29 @@ async def digilocker_document(
         http_status=response.http_status,
         data=response.data,
     )
+    if record.verification_status == "VERIFIED":
+        await _keep_pan_pdf(db, client, record, response.data.get("pdf_file"))
     return {"success": True, "data": _pan_data(record)}
+
+
+async def _keep_pan_pdf(db: Session, client: CashfreeClient, record: PanVerification, url: Any) -> None:
+    """Store the DigiLocker PAN PDF. Never fails the verification: the PAN is verified either way."""
+
+    if not settings.KYC_STORE_PAN_PDF:
+        return
+    if not isinstance(url, str) or not url:
+        logger.info("DigiLocker returned no PAN PDF for verification %s", record.id)
+        return
+    try:
+        content = await client.download_pdf(url, max_bytes=settings.KYC_PAN_PDF_MAX_BYTES)
+    except CashfreeFileError as exc:
+        # The link grants access to the file, so only the reason is logged.
+        logger.warning("PAN PDF download failed for verification %s: %s", record.id, exc)
+        return
+    try:
+        await run_in_threadpool(kyc.store_pan_document, db, record_id=record.id, content=content)
+    except (SQLAlchemyError, KycCryptoConfigurationError):
+        logger.exception("Storing the PAN PDF failed for verification %s", record.id)
 
 
 # --------------------------------------------------------------------- UPI
