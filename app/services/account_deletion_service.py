@@ -34,6 +34,7 @@ from app.services.account_deletion_notification_service import (
     queue_recovery_notification,
     queue_deletion_completed_notification,
 )
+from app.services.kyc_verification_service import delete_pan_documents_for_user
 from app.services.refresh_token_service import (
     revoke_all_refresh_tokens,
 )
@@ -586,6 +587,8 @@ def finalize_expired_accounts(
             now, user.tokens_invalidated_at or now
         )
         revoke_all_refresh_tokens(db, user.id, now=now)
+        # Identity documents are not kept once the account is gone.
+        delete_pan_documents_for_user(db, user.id)
 
         queue_deletion_completed_notification(
             db,

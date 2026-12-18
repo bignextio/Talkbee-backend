@@ -23,6 +23,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "users.delete",
         "offers.read",
         "offers.manage",
+        # Host PAN PDFs (identity documents).
+        "kyc_documents.read",
     },
     AdminRole.ADMIN: {
     },

@@ -6,9 +6,11 @@ servers ``https://sandbox.cashfree.com/verification`` and
 billable, so the client never retries on its own.
 """
 
+import ipaddress
 import logging
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -19,6 +21,10 @@ logger = logging.getLogger(__name__)
 
 class CashfreeNotConfiguredError(RuntimeError):
     """Cashfree credentials are missing."""
+
+
+class CashfreeFileError(Exception):
+    """A document link from Cashfree could not be downloaded or is not a PDF."""
 
 
 @dataclass(frozen=True)
@@ -169,10 +175,63 @@ class CashfreeClient:
         )
         raise error
 
+    async def download_pdf(self, url: str, *, max_bytes: int) -> bytes:
+        """Download a PDF from a short-lived Cashfree document link.
+
+        The link is not a Cashfree API URL, so no Cashfree credentials are sent.
+        The link itself grants access, so it is never logged.
+        """
+
+        _check_file_url(url)
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(self.config.CASHFREE_TIMEOUT),
+                transport=self._transport,
+                follow_redirects=False,
+            ) as http:
+                async with http.stream("GET", url, headers={"Accept": "application/pdf"}) as response:
+                    if response.status_code != 200:
+                        raise CashfreeFileError(f"http_{response.status_code}")
+                    declared = response.headers.get("Content-Length")
+                    if declared and declared.isdigit() and int(declared) > max_bytes:
+                        raise CashfreeFileError("too_large")
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > max_bytes:
+                            raise CashfreeFileError("too_large")
+        except httpx.TimeoutException:
+            raise CashfreeFileError("timeout") from None
+        except httpx.HTTPError as exc:
+            raise CashfreeFileError(type(exc).__name__) from None
+        if not body.startswith(b"%PDF-"):
+            raise CashfreeFileError("not_pdf")
+        return bytes(body)
+
     async def aclose(self) -> None:
         if self._http is not None:
             await self._http.aclose()
             self._http = None
+
+
+def _check_file_url(url: str) -> None:
+    """Only public https links: never an internal address (SSRF)."""
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise CashfreeFileError("bad_url") from None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not host or parts.username or parts.password:
+        raise CashfreeFileError("bad_url")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise CashfreeFileError("bad_url")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return
+    if not address.is_global:
+        raise CashfreeFileError("bad_url")
 
 
 _shared_client: CashfreeClient | None = None

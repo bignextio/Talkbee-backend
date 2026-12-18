@@ -148,3 +148,30 @@ class UpiVerification(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class PanDocument(Base):
+    """The DigiLocker-issued PAN PDF of a verified host, encrypted at rest.
+
+    One per verification. Removed when the account deletion is finalized.
+    Only admins with kyc_documents.read can download it.
+    """
+
+    __tablename__ = "pan_documents"
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0", name="ck_pan_documents_size"),
+        Index("ix_pan_documents_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    pan_verification_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pan_verifications.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False, default="application/pdf")
+    content_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

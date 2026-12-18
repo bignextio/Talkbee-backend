@@ -9,6 +9,7 @@ A committed PENDING row plus a partial unique index allows only one paid
 request per user and kind at a time. Nothing is retried automatically.
 """
 
+import hashlib
 import logging
 import math
 import uuid
@@ -16,12 +17,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, settings
-from app.models.kyc_verification import PanVerification, UpiVerification
+from app.models.kyc_verification import PanDocument, PanVerification, UpiVerification
 from app.services.cashfree_client import CashfreeAPIError
 from app.services.kyc_crypto import KycCrypto, KycCryptoConfigurationError
 from app.services.kyc_validation import mask_account, mask_pan, mask_vpa
@@ -35,6 +36,7 @@ DIGILOCKER_COMPANY = "EmoTalker"
 
 PAN_CONTEXT = "pan"
 BANK_ACCOUNT_CONTEXT = "bank-account"
+PAN_DOCUMENT_CONTEXT = "pan-document"
 
 PAN_TERMINAL = {"VERIFIED", "INVALID", "FAILED", "EXPIRED", "CANCELLED"}
 
@@ -454,7 +456,8 @@ def apply_digilocker_document(
     pan = _text(data.get("pan"), 10)
     record.provider_status = provider_status
     record.reference_id = _int(data.get("reference_id")) or record.reference_id
-    # Keep no document links, date of birth or gender.
+    # Keep no document links, date of birth or gender. The PDF itself is
+    # downloaded by the caller and stored encrypted (store_pan_document).
     record.provider_response = {"status": provider_status, "type": _text(data.get("type"), 40)}
     if provider_status != "SUCCESS" or not pan:
         record.verification_status = "FAILED"
@@ -482,6 +485,76 @@ def apply_digilocker_document(
     record.verified_at = utc_now()
     _commit(db)
     return record
+
+
+def store_pan_document(
+    db: Session,
+    *,
+    record_id: uuid.UUID,
+    content: bytes,
+    config: Settings = settings,
+) -> PanDocument | None:
+    """Keep the DigiLocker PAN PDF of a VERIFIED record, encrypted. Idempotent."""
+
+    record = db.get(PanVerification, record_id)
+    if record is None or record.verification_status != "VERIFIED":
+        return None
+    existing = db.scalar(select(PanDocument).where(PanDocument.pan_verification_id == record.id))
+    if existing is not None:
+        return existing
+    context = f"{PAN_DOCUMENT_CONTEXT}:{record.id}"
+    document = PanDocument(
+        user_id=record.user_id,
+        pan_verification_id=record.id,
+        content_type="application/pdf",
+        content_encrypted=get_crypto(config).encrypt_bytes(content, context=context),
+        size_bytes=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+    db.add(document)
+    _commit(db)
+    return document
+
+
+@dataclass(frozen=True)
+class PanDocumentFile:
+    pan_verification_id: uuid.UUID
+    verification_id: str
+    masked_pan: str | None
+    content: bytes
+    created_at: datetime
+
+
+def get_latest_pan_document(db: Session, *, user_id: uuid.UUID, config: Settings = settings) -> PanDocumentFile | None:
+    """The user's most recent stored PAN PDF, decrypted, for an authorized admin."""
+
+    row = db.execute(
+        select(PanDocument, PanVerification)
+        .join(PanVerification, PanVerification.id == PanDocument.pan_verification_id)
+        .where(PanDocument.user_id == user_id)
+        .order_by(PanDocument.created_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    document, record = row
+    content = get_crypto(config).decrypt_bytes(
+        document.content_encrypted, context=f"{PAN_DOCUMENT_CONTEXT}:{record.id}"
+    )
+    return PanDocumentFile(
+        pan_verification_id=record.id,
+        verification_id=record.verification_id,
+        masked_pan=record.masked_pan,
+        content=content,
+        created_at=document.created_at,
+    )
+
+
+def delete_pan_documents_for_user(db: Session, user_id: uuid.UUID) -> int:
+    """Remove a user's PAN PDFs. The caller owns the transaction."""
+
+    result = db.execute(delete(PanDocument).where(PanDocument.user_id == user_id))
+    return result.rowcount or 0
 
 
 _DIGILOCKER_DOCUMENT_ERRORS = {
