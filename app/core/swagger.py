@@ -25,6 +25,7 @@ SWAGGER_SECTIONS = {
     "admin-reports": "Admin Reports",
     "warnings": "Warnings",
     "account-deletion": "Account Deletion",
+    "verification": "Verification",
 }
 
 
