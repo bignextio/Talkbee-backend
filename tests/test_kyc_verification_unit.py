@@ -292,7 +292,7 @@ def test_upi_payload_matches_cashfree_schema():
         customer_name="John Snow",
         merchant_user_id="0f8b1a52-1f6c-4c39-8a8b-9b2c7c0d1e2f",
         consent_timestamp=consent_at,
-        consent_purpose=kyc.UPI_CONSENT_PURPOSE,
+        consent_purpose=make_settings().CASHFREE_UPI_CONSENT_PURPOSE,
     )
     payload = kyc.upi_penny_drop_payload(record)
     assert set(payload) == {"verification_id", "vpa", "name", "merchant_user_id", "user_consent"}
@@ -302,10 +302,11 @@ def test_upi_payload_matches_cashfree_schema():
         "obtained": True,
         "type": "EXPLICIT",
         "timestamp": "2026-12-18T10:05:07Z",
-        "purpose": kyc.UPI_CONSENT_PURPOSE,
+        "purpose": "Verify host UPI ID for EmoTalker payouts",
     }
     assert 20 <= len(consent["purpose"]) <= 100
-    assert re.fullmatch(r"[A-Za-z0-9.\-/&_]+", consent["purpose"])
+    # Cashfree rejected underscores-only text (purpose_value_invalid); use words.
+    assert re.fullmatch(r"[A-Za-z ]+", consent["purpose"])
     assert len(payload["merchant_user_id"]) <= 100
     json.dumps(payload)
 
