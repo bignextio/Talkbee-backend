@@ -26,6 +26,7 @@ SWAGGER_SECTIONS = {
     "warnings": "Warnings",
     "account-deletion": "Account Deletion",
     "verification": "Verification",
+    "turn": "TURN",
 }
 
 
