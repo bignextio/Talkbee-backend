@@ -291,5 +291,8 @@
     "verification.session_expired": "The DigiLocker session has expired. Please start again.",
     "verification.session_closed": "This DigiLocker session is closed. Please start again.",
     "verification.invalid_date_range": "The start date must be on or before the end date.",
-    "verification.host_only": "Only hosts can verify PAN and UPI for payouts."
+    "verification.host_only": "Only hosts can verify PAN and UPI for payouts.",
+    "turn.unavailable": "Calling relay is temporarily unavailable. Please try again later.",
+    "turn.upstream_error": "Calling relay could not be set up. Please try again later.",
+    "turn.rate_limited": "Too many requests for calling relay. Please try again later."
 }

@@ -141,6 +141,27 @@ class Settings(BaseSettings):
     KYC_STORE_PAN_PDF: bool = True
     KYC_PAN_PDF_MAX_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
 
+    # Cloudflare Realtime TURN. Use the TURN key's ID and its API token
+    # (shown once when the key is created), not a Connection API app.
+    CLOUDFLARE_TURN_ENABLED: bool = False
+    CLOUDFLARE_TURN_KEY_ID: str = Field(default="", pattern=r"^[A-Za-z0-9_-]*$", max_length=128)
+    CLOUDFLARE_TURN_KEY_API_TOKEN: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    # Credential lifetime in seconds. Cloudflare allows 60 to 172800 (48 hours).
+    CLOUDFLARE_TURN_TTL: int = Field(default=86400, ge=60, le=172800)
+    CLOUDFLARE_TURN_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=30)
+    # Credential requests per user per window (Redis).
+    CLOUDFLARE_TURN_RATE_LIMIT_MAX_REQUESTS: int = Field(default=30, ge=1)
+    CLOUDFLARE_TURN_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=600, ge=10)
+
+    @property
+    def cloudflare_turn_configured(self) -> bool:
+        return bool(
+            self.CLOUDFLARE_TURN_KEY_ID.strip()
+            and self.CLOUDFLARE_TURN_KEY_API_TOKEN.get_secret_value().strip()
+        )
+
     @property
     def cashfree_verification_base_url(self) -> str:
         host = (

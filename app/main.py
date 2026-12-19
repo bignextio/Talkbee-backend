@@ -51,7 +51,9 @@ from app.api.routes.account_deletion_web import (
 )
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.kyc_verification import router as kyc_verification_router
+from app.api.routes.turn import router as turn_router
 from app.services.cashfree_client import close_cashfree_client
+from app.services.cloudflare_turn_service import close_turn_service
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
@@ -76,6 +78,12 @@ async def lifespan(application: FastAPI):
         # Keep the REST API available; only LiveKit-dependent endpoints return 503.
         logger.warning("LiveKit service is unavailable (%s)", type(exc).__name__)
         livekit_service = None
+    if settings.CLOUDFLARE_TURN_ENABLED and not settings.cloudflare_turn_configured:
+        # The API still starts; /api/v1/turn/credentials answers 503.
+        logger.error(
+            "CLOUDFLARE_TURN_ENABLED is true but CLOUDFLARE_TURN_KEY_ID or "
+            "CLOUDFLARE_TURN_KEY_API_TOKEN is missing"
+        )
     redis_manager = RedisConnectionManager()
     cleanup_task = None
     try:
@@ -103,7 +111,10 @@ async def lifespan(application: FastAPI):
                 if livekit_service is not None:
                     await livekit_service.aclose()
             finally:
-                await close_cashfree_client()
+                try:
+                    await close_cashfree_client()
+                finally:
+                    await close_turn_service()
 
 
 app = FastAPI(
@@ -128,6 +139,7 @@ app = FastAPI(
         {"name": "Host Calls", "description": "Recover active incoming calls assigned to the authenticated host."},
         {"name": "Calls", "description": "Start, accept, reject, cancel, and authorize access to audio/video calls."},
         {"name": "LiveKit", "description": "Issue short-lived, room-scoped LiveKit participant tokens for accepted calls."},
+        {"name": "TURN", "description": "Short-lived Cloudflare TURN credentials (iceServers) for WebRTC calls. Signed-in users only; never cached or stored."},
         {"name": "LiveKit Webhooks", "description": "Process signed LiveKit participant and room lifecycle notifications used to start and reconcile billing."},
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
@@ -294,6 +306,7 @@ app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
 app.include_router(kyc_verification_router)
+app.include_router(turn_router)
 
 
 # OAuth2 Redirect
