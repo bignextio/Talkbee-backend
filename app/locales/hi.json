@@ -291,5 +291,8 @@
     "verification.session_expired": "DigiLocker सत्र समाप्त हो गया है। कृपया फिर से शुरू करें।",
     "verification.session_closed": "यह DigiLocker सत्र बंद है। कृपया फिर से शुरू करें।",
     "verification.invalid_date_range": "प्रारंभ तिथि समाप्ति तिथि के बराबर या उससे पहले होनी चाहिए।",
-    "verification.host_only": "पेआउट के लिए केवल होस्ट ही PAN और UPI सत्यापित कर सकते हैं।"
+    "verification.host_only": "पेआउट के लिए केवल होस्ट ही PAN और UPI सत्यापित कर सकते हैं।",
+    "turn.unavailable": "कॉलिंग रिले अभी उपलब्ध नहीं है। कृपया बाद में फिर से प्रयास करें।",
+    "turn.upstream_error": "कॉलिंग रिले सेट नहीं हो सका। कृपया बाद में फिर से प्रयास करें।",
+    "turn.rate_limited": "कॉलिंग रिले के लिए बहुत अधिक अनुरोध। कृपया बाद में फिर से प्रयास करें।"
 }
