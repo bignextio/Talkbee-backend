@@ -30,6 +30,25 @@ class Settings(BaseSettings):
     HOST_PRESENCE_RESERVATION_TTL_SECONDS: int = Field(default=60, ge=1)
     HOST_PRESENCE_WS_TICKET_TTL_SECONDS: int = Field(default=60, ge=1)
     CALL_RING_TIMEOUT_SECONDS: int = Field(default=30, ge=1)
+    # Background availability: a host who is accepting calls stays reachable
+    # through push notifications after the app closes. Renewed whenever the
+    # app registers its push token; ends when the host turns calls off.
+    HOST_PUSH_PRESENCE_TTL_SECONDS: int = Field(default=7 * 24 * 3600, ge=60)
+    # Turn calls off after this many unanswered calls in a row.
+    HOST_MISSED_CALLS_LIMIT: int = Field(default=3, ge=1, le=20)
+    # Firebase Cloud Messaging (Android calls, iPhone notices). Service
+    # account JSON, inline or as a file path. Empty disables FCM.
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_SERVICE_ACCOUNT_JSON: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    FIREBASE_SERVICE_ACCOUNT_FILE: str = ""
+    # Apple VoIP pushes (iPhone ringing via CallKit). APNS_PRIVATE_KEY is the
+    # .p8 key contents; empty disables VoIP pushes.
+    APNS_KEY_ID: str = ""
+    APNS_TEAM_ID: str = ""
+    APNS_PRIVATE_KEY: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    APNS_BUNDLE_ID: str = "com.emotalker.ios"
+    APNS_USE_SANDBOX: bool = False
+    PUSH_TIMEOUT_SECONDS: float = Field(default=10, gt=0, le=60)
     CALL_MINIMUM_INITIAL_BALANCE_MINUTES: int = Field(default=1, ge=1)
     CALL_BILLING_POLL_SECONDS: int = Field(default=5, ge=1, le=60)
     RAZORPAY_KEY_ID: str = ""
