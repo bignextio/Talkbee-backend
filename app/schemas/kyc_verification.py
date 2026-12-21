@@ -244,3 +244,35 @@ class KycStatusResponse(BaseModel):
 class VerificationErrorResponse(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{"detail": "Verification could not be completed. Please try again later."}]})
     detail: str
+
+
+# ---------------------------------------------------------------- Admin KYC
+
+
+class AdminKycPanSummary(KycPanSummary):
+    registered_name: str | None = Field(default=None, description="Name on the PAN as the provider returned it.")
+
+
+class AdminKycUpiSummary(KycUpiSummary):
+    name_at_bank: str | None = Field(default=None, description="Account holder name the bank returned.")
+
+
+class AdminKycData(KycStatusData):
+    pan: AdminKycPanSummary | None = None
+    upi: AdminKycUpiSummary | None = None
+    has_pan_document: bool = Field(description="Whether a DigiLocker PAN PDF is stored and can be downloaded.")
+
+
+class AdminKycResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {
+        "pan": {"status": "VERIFIED", "verification_method": "DIGILOCKER", "masked_pan": "XXXXXX234F",
+                "name_match_result": "EXACT_MATCH", "verified_at": "2026-12-18T10:00:00Z",
+                "registered_name": "JOHN SNOW"},
+        "upi": {"status": "VALID", "vpa": "john@okaxis", "name_match_result": "MATCH",
+                "verified_at": "2026-12-18T10:05:00Z", "name_at_bank": "JOHN SNOW"},
+        "pan_upi_name_match_result": "EXACT_MATCH",
+        "kyc_status": "VERIFIED",
+        "has_pan_document": True,
+    }}]})
+    success: bool = True
+    data: AdminKycData
