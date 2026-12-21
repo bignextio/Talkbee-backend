@@ -525,6 +525,22 @@ class PanDocumentFile:
     created_at: datetime
 
 
+def admin_kyc_summary(db: Session, *, user_id: uuid.UUID, config: Settings = settings) -> dict[str, Any]:
+    """kyc_summary for an admin: adds the names the providers returned and whether a PAN PDF is stored."""
+
+    summary = kyc_summary(db, user_id=user_id, config=config)
+    if summary["pan"] is not None:
+        pan = _latest(db, PanVerification, user_id, "VERIFIED")
+        summary["pan"]["registered_name"] = pan.registered_name
+    if summary["upi"] is not None:
+        upi = _latest(db, UpiVerification, user_id, "VALID")
+        summary["upi"]["name_at_bank"] = upi.name_at_bank
+    summary["has_pan_document"] = (
+        db.scalar(select(PanDocument.id).where(PanDocument.user_id == user_id).limit(1)) is not None
+    )
+    return summary
+
+
 def get_latest_pan_document(db: Session, *, user_id: uuid.UUID, config: Settings = settings) -> PanDocumentFile | None:
     """The user's most recent stored PAN PDF, decrypted, for an authorized admin."""
 
