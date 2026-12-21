@@ -6,7 +6,7 @@ import jwt
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.recovery_security import (
@@ -19,6 +19,7 @@ from app.services.account_deletion_otp_service import (
 )
 
 from app.models.call import Call
+from app.models.device_push_token import DevicePushToken
 from app.models.host import Host
 from app.models.user import User
 from app.schemas.account_deletion import (
@@ -587,6 +588,8 @@ def finalize_expired_accounts(
             now, user.tokens_invalidated_at or now
         )
         revoke_all_refresh_tokens(db, user.id, now=now)
+        # A deleted account's phones must not ring or get notices.
+        db.execute(delete(DevicePushToken).where(DevicePushToken.user_id == user.id))
         # Identity documents are not kept once the account is gone.
         delete_pan_documents_for_user(db, user.id)
 

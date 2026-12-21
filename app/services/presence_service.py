@@ -17,6 +17,9 @@ from app.models.call import Call
 
 PRESENCE_KEY_PREFIX = "talkbee:presence:host:"
 CONNECTION_KEY_PREFIX = "talkbee:presence:connection:"
+# Connection IDs are global keys, so the push connection embeds the host ID.
+PUSH_CONNECTION_PREFIX = "push-"
+MISSED_CALLS_KEY_PREFIX = "talkbee:presence:missed:"
 TICKET_KEY_PREFIX = "talkbee:presence:ws-ticket:"
 EVENT_KEY_SUFFIX = ":events"
 
@@ -250,6 +253,7 @@ class PresenceService:
         connection_id: str = "",
         accepting_calls: bool | None = None,
         call_id: UUID | str = "",
+        connection_ttl: int | None = None,
     ) -> dict[str, Any]:
         base, connections, reservation = self._keys(host_id)
         connection_key = (
@@ -262,7 +266,7 @@ class PresenceService:
             str(host_id),
             str(user_id) if user_id is not None else "",
             connection_id,
-            self.ttl_seconds,
+            connection_ttl or self.ttl_seconds,
             "1" if accepting_calls else "0",
             datetime.now(timezone.utc).isoformat(),
             self.reservation_ttl_seconds,
@@ -449,6 +453,83 @@ class PresenceService:
         )
         await self._publish_presence_update(host_id, self._public_presence(result))
         return result
+
+    @staticmethod
+    def push_connection_id(host_id: UUID | str) -> str:
+        """The connection that keeps a host reachable by push while the app is closed."""
+        return f"{PUSH_CONNECTION_PREFIX}{host_id}"
+
+    async def register_push_presence(
+        self,
+        host_id: UUID | str,
+        user_id: UUID | str,
+    ) -> dict[str, Any]:
+        """Keep an accepting host available without an open app, for a long TTL.
+
+        Calls then reach the host through a push notification. Renewed each
+        time the app registers its push token.
+        """
+        result = await self._operate(
+            "register",
+            host_id,
+            user_id=user_id,
+            connection_id=self.push_connection_id(host_id),
+            connection_ttl=settings.HOST_PUSH_PRESENCE_TTL_SECONDS,
+        )
+        await self._publish_presence_update(host_id, self._public_presence(result))
+        self._logger.info(
+            "Host push presence registered host_id=%s status=%s", host_id, result["status"]
+        )
+        return result
+
+    async def unregister_push_presence(self, host_id: UUID | str) -> dict[str, Any]:
+        """Stop reaching the host while the app is closed."""
+        result = await self._operate(
+            "unregister", host_id, connection_id=self.push_connection_id(host_id)
+        )
+        await self._publish_presence_update(host_id, self._public_presence(result))
+        self._logger.info(
+            "Host push presence removed host_id=%s status=%s", host_id, result["status"]
+        )
+        return result
+
+    async def live_connection_count(self, host_id: UUID | str) -> int:
+        """Open app connections (WebSockets) of a host, not counting push."""
+        _, connections, _ = self._keys(host_id)
+        try:
+            members = await self.redis.smembers(connections)
+            count = 0
+            for member in members:
+                member = member.decode() if isinstance(member, bytes) else str(member)
+                if member.startswith(PUSH_CONNECTION_PREFIX):
+                    continue
+                if await self.redis.exists(f"{CONNECTION_KEY_PREFIX}{member}"):
+                    count += 1
+        except RedisError as exc:
+            raise PresenceStorageUnavailable(
+                "Presence storage is temporarily unavailable"
+            ) from exc
+        return count
+
+    async def record_missed_call(self, host_id: UUID | str) -> int:
+        """Count unanswered calls in a row; returns the new streak."""
+        key = f"{MISSED_CALLS_KEY_PREFIX}{host_id}"
+        try:
+            streak = int(await self.redis.incr(key))
+            await self.redis.expire(key, 7 * 24 * 3600)
+        except RedisError as exc:
+            raise PresenceStorageUnavailable(
+                "Presence storage is temporarily unavailable"
+            ) from exc
+        return streak
+
+    async def reset_missed_calls(self, host_id: UUID | str) -> None:
+        try:
+            await self.redis.delete(f"{MISSED_CALLS_KEY_PREFIX}{host_id}")
+        except RedisError as exc:
+            raise PresenceStorageUnavailable(
+                "Presence storage is temporarily unavailable"
+            ) from exc
 
     async def get_host_presence(
         self,

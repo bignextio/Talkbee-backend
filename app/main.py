@@ -43,6 +43,7 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_kyc import router as admin_kyc_router
 from app.api.routes.admin_offers import router as admin_offers_router
+from app.api.routes.devices import router as devices_router
 from app.api.routes.referrals import router as referrals_router
 from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.account_deletion_web import (
@@ -157,6 +158,7 @@ app = FastAPI(
         {"name": "Host Payouts", "description": "Hosts with verified PAN and UPI withdraw rupee earnings (minimum Rs 500 by default) and track payout status."},
         {"name": "Admin Payouts", "description": "Review host payouts: approve (sends money via Cashfree Payouts), reject, or refresh transfer status. Requires payouts.read / payouts.manage."},
         {"name": "Payout Webhooks", "description": "Signed Cashfree Payouts transfer events. Not for app clients."},
+        {"name": "Devices", "description": "Push tokens that let calls ring a phone while the app is closed."},
         {"name": "Host Earnings", "description": "Read the authenticated host's earnings in rupees (with legacy coin fields), including the hold period."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -308,6 +310,7 @@ app.include_router(host_calls_router)
 app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
+app.include_router(devices_router)
 app.include_router(admin_kyc_router)
 app.include_router(referrals_router)
 app.include_router(account_deletion_router)
