@@ -73,7 +73,11 @@ def admin_user_api(monkeypatch):
             "id CHAR(32) PRIMARY KEY, referrer_user_id CHAR(32) NOT NULL, "
             "referred_user_id CHAR(32) NOT NULL, referral_code VARCHAR(10) NOT NULL, "
             "status VARCHAR(20) NOT NULL, created_at DATETIME NOT NULL, "
-            "qualified_at DATETIME)"
+            "qualified_at DATETIME, attribution_source VARCHAR(30), attribution_campaign VARCHAR(100), "
+            "rewarded_at DATETIME, rejected_at DATETIME, rejection_reason VARCHAR(60), expired_at DATETIME, "
+            "flagged BOOLEAN NOT NULL DEFAULT 0, flag_reasons JSON NOT NULL DEFAULT '[]', ip_hash VARCHAR(64), "
+            "referred_identity_hash VARCHAR(64), reviewed_by_admin_id CHAR(32), reviewed_at DATETIME, "
+            "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
         )
 
     with Session(engine, expire_on_commit=False) as db:

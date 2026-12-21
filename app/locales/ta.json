@@ -312,5 +312,17 @@
     "marketing.invalid_config": "தவறான போனஸ் அமைப்பு: {reason}",
     "marketing.campaign_not_found": "போனஸ் அமைப்பு கிடைக்கவில்லை.",
     "marketing.campaign_code_exists": "இந்தக் குறியீட்டுடன் போனஸ் பிரச்சாரம் ஏற்கனவே உள்ளது.",
-    "marketing.invalid_period": "தவறான காலம்: date_to, date_from-க்குப் பிறகு இருக்க வேண்டும், காலம் அதிகபட்சம் 366 நாட்கள்."
+    "marketing.invalid_period": "தவறான காலம்: date_to, date_from-க்குப் பிறகு இருக்க வேண்டும், காலம் அதிகபட்சம் 366 நாட்கள்.",
+    "referral.program_unavailable": "பரிந்துரை திட்டம் தற்போது புதிய பரிந்துரைகளை ஏற்கவில்லை.",
+    "referral.rate_limited": "அதிகமான பரிந்துரை கோரிக்கைகள். பின்னர் மீண்டும் முயற்சிக்கவும்.",
+    "referral.click_tracking_unavailable": "பரிந்துரை இணைப்பு கண்காணிப்பு கட்டமைக்கப்படவில்லை.",
+    "referral.worker_unauthorized": "பரிந்துரை இணைப்பு சேவையின் அங்கீகாரம் தோல்வியடைந்தது.",
+    "referral.share_message": "EmoTalker-ல் என்னுடன் சேருங்கள்! என் இணைப்பில் பதிவு செய்து {coins} போனஸ் நாணயங்களைப் பெறுங்கள்: {link}",
+    "notification.referral_reward_referrer": "உங்கள் நண்பர் EmoTalker-ல் சேர்ந்தார்! {coins} பரிந்துரை நாணயங்கள் உங்கள் வாலட்டில் சேர்க்கப்பட்டன.",
+    "notification.referral_reward_referred": "பரிந்துரை வெகுமதி: {coins} நாணயங்கள் உங்கள் வாலட்டில் சேர்க்கப்பட்டன.",
+    "admin_referral.not_found": "பரிந்துரை கிடைக்கவில்லை.",
+    "admin_referral.not_approvable": "தகுதி பெற்று மதிப்பாய்வுக்காக காத்திருக்கும் பரிந்துரைகளை மட்டுமே அங்கீகரிக்க முடியும்.",
+    "admin_referral.not_rejectable": "இந்த பரிந்துரை ஏற்கனவே வெகுமதி பெற்றது, நிராகரிக்கப்பட்டது அல்லது காலாவதியானது.",
+    "admin_referral.participant_inactive": "ஒரு பங்கேற்பாளரின் கணக்கு இனி செயலில் இல்லை.",
+    "admin_referral.invalid_settings": "தவறான பரிந்துரை அமைப்புகள்: {reason}"
 }

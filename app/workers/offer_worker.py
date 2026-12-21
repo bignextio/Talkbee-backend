@@ -8,7 +8,9 @@ it from creating duplicates even if passes overlap.
 
 Each tick also retries registration bonuses that failed during sign-in, and
 expires overdue promotional (bonus) coins one wallet per transaction, so
-balances drop even for users who are not active.
+balances drop even for users who are not active. It also runs the referral
+sweeps: first-purchase qualification, expiry of referrals that never qualified
+and removal of old IP hashes.
 """
 
 import asyncio
@@ -24,6 +26,7 @@ from app.models.user import User
 from app.models.wallet import Wallet
 from app.services.offer_behavior_service import build_platform_stats
 from app.services.registration_bonus_service import pending_bonus_user_ids, process_registration_bonus
+from app.services import referral_service
 from app.services.wallet_service import expire_promo_coins_locked
 from app.services.personalized_offer_service import (
     PersonalizedOfferService,
@@ -85,6 +88,24 @@ def retry_registration_bonuses(now: datetime | None = None) -> int:
     return credited
 
 
+def run_referral_sweeps(now: datetime | None = None) -> dict:
+    """Referral housekeeping; each step commits on its own."""
+    now = now or datetime.now(timezone.utc)
+    result = {"qualified": 0, "expired": 0, "ip_hashes_purged": 0}
+    for key, step in (
+        ("qualified", referral_service.qualify_first_purchases),
+        ("expired", referral_service.expire_stale_referrals),
+        ("ip_hashes_purged", referral_service.purge_ip_hashes),
+    ):
+        try:
+            with SessionLocal() as db:
+                result[key] = step(db, now)
+                db.commit()
+        except Exception:
+            logger.exception("Referral sweep %s failed", key)
+    return result
+
+
 def run_generation_pass(now: datetime | None = None, batch_size: int | None = None) -> dict:
     """One full pass over eligible users if this worker wins the claim."""
     now = now or datetime.now(timezone.utc)
@@ -140,6 +161,9 @@ def tick() -> None:
     promo_expired = expire_promo_coins()
     if promo_expired:
         logger.info("Expired %d promotional coins", promo_expired)
+    referrals = run_referral_sweeps()
+    if any(referrals.values()):
+        logger.info("Referral sweeps: %s", referrals)
     run_generation_pass()
 
 

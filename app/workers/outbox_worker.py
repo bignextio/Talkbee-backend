@@ -150,6 +150,24 @@ def _localize_event_payload(
             ),
         }
 
+    # Referral rewards: the recipient sees their own coins in their language.
+    if kind == "referral.reward_credited":
+        language = _get_recipient_language(payload)
+        key = (
+            "notification.referral_reward_referrer"
+            if payload.get("role") == "referrer"
+            else "notification.referral_reward_referred"
+        )
+
+        return {
+            **payload,
+            "message": translate(
+                key,
+                language,
+                coins=payload.get("coins", 0),
+            ),
+        }
+
     # Preserve existing insufficient balance localization.
     if kind != "call.insufficient_balance":
         return payload

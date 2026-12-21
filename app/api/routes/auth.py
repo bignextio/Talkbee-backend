@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,7 +23,9 @@ from app.models.wallet import Wallet
 from app.models.host import Host
 from app.schemas.account import AccountResponse, AccountHost
 from app.schemas.referral import ReferralCodeRequest
-from app.services.referral_service import claim_referral
+from app.core.client_ip import client_ip
+from app.core.config import settings as app_settings
+from app.services.referral_service import attribute_signup, claim_referral
 from app.services.registration_bonus_service import (
     process_registration_bonus,
     record_signup_attribution,
@@ -64,6 +66,7 @@ class GoogleLoginRequest(BaseModel):
             "examples": [
                 {"id_token": "<google_id_token>"},
                 {"id_token": "<google_id_token>", "campaign_code": "TEA2027", "app_version": "1.4.0"},
+                {"id_token": "<google_id_token>", "install_referral_code": "A1B2C3D4E5", "app_version": "1.4.0"},
             ]
         }
     )
@@ -82,6 +85,14 @@ class GoogleLoginRequest(BaseModel):
     app_version: str | None = Field(
         default=None, max_length=50,
         description="Optional app version such as 1.4.0, checked against a campaign's minimum app version.",
+    )
+    install_referral_code: str | None = Field(
+        default=None, max_length=64,
+        description=(
+            "Optional referral code read from the Play install referrer. Used only when creating a "
+            "new account and validated on the server; an invalid or ineligible code is ignored and "
+            "never fails sign-in. Ignored when referral_code is also sent."
+        ),
     )
 
     @field_validator("referral_code")
@@ -623,6 +634,7 @@ def _registration_bonus(db: Session, user_id) -> dict | None:
 def google_login(
     request: GoogleLoginRequest,
     response: Response,
+    http_request: Request,
     db: Session = Depends(get_db),
     language: str = Depends(get_request_language),
 ):
@@ -652,6 +664,18 @@ def google_login(
                 db,
                 user.id,
                 request.referral_code,
+                source="signup",
+                ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
+            )
+        elif is_new_user and request.install_referral_code:
+            # Lenient: a bad install referrer must never block registration.
+            attribute_signup(
+                db,
+                user.id,
+                request.install_referral_code,
+                source="install_referrer",
+                campaign=request.campaign_code,
+                ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
             )
 
         now = datetime.now(timezone.utc)

@@ -11,11 +11,18 @@ class Settings(BaseSettings):
     """Settings loaded from environment variables and ``.env``."""
 
     database_url: str
-    REFERRAL_LINK_BASE_URL: str = "https://talkbee.app/referral"
+    # A base ending in "/" is a path prefix: https://emotalker.com/go/ref/<CODE>.
+    REFERRAL_LINK_BASE_URL: str = "https://emotalker.com/go/ref/"
+    # The REFERRAL_* amounts below only seed referral_settings on first migration;
+    # afterwards admins change them in Referral Management.
     REFERRAL_CLAIM_WINDOW_HOURS: int = Field(default=24, ge=1, le=168)
     REFERRAL_REFERRER_COINS: int = Field(default=100, ge=1)
     REFERRAL_REFERRED_COINS: int = Field(default=50, ge=1)
     REFERRAL_MIN_CALL_SECONDS: int = Field(default=60, ge=60)
+    # Shared with the Cloudflare referral-link Worker; empty disables click tracking.
+    REFERRAL_WORKER_SECRET: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    REFERRAL_RATE_LIMIT_MAX_REQUESTS: int = Field(default=20, ge=1)
+    REFERRAL_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=600, ge=1)
     LIVEKIT_URL: str = ""
     LIVEKIT_API_KEY: str = ""
     LIVEKIT_API_SECRET: str = ""

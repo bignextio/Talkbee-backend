@@ -276,6 +276,8 @@ def test_registration_with_valid_referral(
         context.db,
         context.user.id,
         VALID_CODE,
+        source="signup",
+        ip=None,
     )
 
 
@@ -305,6 +307,8 @@ def test_registration_normalizes_referral_code(
         context.db,
         context.user.id,
         VALID_CODE,
+        source="signup",
+        ip=None,
     )
 
 
@@ -405,6 +409,8 @@ def test_client_cannot_override_referred_user_id(
         context.db,
         context.user.id,
         VALID_CODE,
+        source="signup",
+        ip=None,
     )
 
 
@@ -510,6 +516,8 @@ def test_referral_registration_error_localization(
         context.db,
         context.user.id,
         VALID_CODE,
+        source="signup",
+        ip=None,
     )
 
 
@@ -581,6 +589,8 @@ def test_registration_failure_rolls_back(
             context.db,
             context.user.id,
             VALID_CODE,
+            source="signup",
+            ip=None,
         )
     else:
         context.claim_service.assert_not_called()

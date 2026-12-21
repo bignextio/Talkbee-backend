@@ -312,5 +312,17 @@
     "marketing.invalid_config": "ಅಮಾನ್ಯ ಬೋನಸ್ ಸಂರಚನೆ: {reason}",
     "marketing.campaign_not_found": "ಬೋನಸ್ ಸಂರಚನೆ ಕಂಡುಬಂದಿಲ್ಲ.",
     "marketing.campaign_code_exists": "ಈ ಕೋಡ್‌ನ ಬೋನಸ್ ಅಭಿಯಾನ ಈಗಾಗಲೇ ಅಸ್ತಿತ್ವದಲ್ಲಿದೆ.",
-    "marketing.invalid_period": "ಅಮಾನ್ಯ ಅವಧಿ: date_to, date_from ನಂತರ ಇರಬೇಕು ಮತ್ತು ಅವಧಿ ಗರಿಷ್ಠ 366 ದಿನಗಳು."
+    "marketing.invalid_period": "ಅಮಾನ್ಯ ಅವಧಿ: date_to, date_from ನಂತರ ಇರಬೇಕು ಮತ್ತು ಅವಧಿ ಗರಿಷ್ಠ 366 ದಿನಗಳು.",
+    "referral.program_unavailable": "ರೆಫರಲ್ ಕಾರ್ಯಕ್ರಮವು ಈಗ ಹೊಸ ರೆಫರಲ್‌ಗಳನ್ನು ಸ್ವೀಕರಿಸುತ್ತಿಲ್ಲ.",
+    "referral.rate_limited": "ಹೆಚ್ಚು ರೆಫರಲ್ ವಿನಂತಿಗಳು. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "referral.click_tracking_unavailable": "ರೆಫರಲ್ ಲಿಂಕ್ ಟ್ರ್ಯಾಕಿಂಗ್ ಕಾನ್ಫಿಗರ್ ಆಗಿಲ್ಲ.",
+    "referral.worker_unauthorized": "ರೆಫರಲ್ ಲಿಂಕ್ ಸೇವೆಯ ದೃಢೀಕರಣ ವಿಫಲವಾಗಿದೆ.",
+    "referral.share_message": "EmoTalker ನಲ್ಲಿ ನನ್ನೊಂದಿಗೆ ಸೇರಿ! ನನ್ನ ಲಿಂಕ್ ಬಳಸಿ ಸೈನ್ ಅಪ್ ಮಾಡಿ ಮತ್ತು {coins} ಬೋನಸ್ ನಾಣ್ಯಗಳನ್ನು ಪಡೆಯಿರಿ: {link}",
+    "notification.referral_reward_referrer": "ನಿಮ್ಮ ಸ್ನೇಹಿತ EmoTalker ಗೆ ಸೇರಿದ್ದಾರೆ! ನಿಮ್ಮ ವಾಲೆಟ್‌ಗೆ {coins} ರೆಫರಲ್ ನಾಣ್ಯಗಳನ್ನು ಸೇರಿಸಲಾಗಿದೆ.",
+    "notification.referral_reward_referred": "ರೆಫರಲ್ ಬಹುಮಾನ: ನಿಮ್ಮ ವಾಲೆಟ್‌ಗೆ {coins} ನಾಣ್ಯಗಳನ್ನು ಸೇರಿಸಲಾಗಿದೆ.",
+    "admin_referral.not_found": "ರೆಫರಲ್ ಕಂಡುಬಂದಿಲ್ಲ.",
+    "admin_referral.not_approvable": "ಅರ್ಹವಾಗಿ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ರೆಫರಲ್‌ಗಳನ್ನು ಮಾತ್ರ ಅನುಮೋದಿಸಬಹುದು.",
+    "admin_referral.not_rejectable": "ಈ ರೆಫರಲ್ ಈಗಾಗಲೇ ಬಹುಮಾನಿತ, ತಿರಸ್ಕೃತ ಅಥವಾ ಅವಧಿ ಮುಗಿದಿದೆ.",
+    "admin_referral.participant_inactive": "ಒಬ್ಬ ಭಾಗವಹಿಸುವವರ ಖಾತೆ ಈಗ ಸಕ್ರಿಯವಾಗಿಲ್ಲ.",
+    "admin_referral.invalid_settings": "ಅಮಾನ್ಯ ರೆಫರಲ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು: {reason}"
 }
