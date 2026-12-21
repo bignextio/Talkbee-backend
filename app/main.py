@@ -55,6 +55,7 @@ from app.api.routes.turn import router as turn_router
 from app.api.routes.pricing import router as pricing_router
 from app.api.routes.host_payouts import router as host_payouts_router
 from app.api.routes.admin_payouts import router as admin_payouts_router
+from app.api.routes.admin_host_earnings import router as admin_host_earnings_router
 from app.api.routes.payout_webhooks import router as payout_webhooks_router
 from app.services.cashfree_client import close_cashfree_client
 from app.services.cloudflare_turn_service import close_turn_service
@@ -156,6 +157,7 @@ app = FastAPI(
         {"name": "Pricing", "description": "Global per-minute call prices in coins and rupees; hosts also see their share."},
         {"name": "Host Payouts", "description": "Hosts with verified PAN and UPI withdraw rupee earnings (minimum Rs 500 by default) and track payout status."},
         {"name": "Admin Payouts", "description": "Review host payouts: approve (sends money via Cashfree Payouts), reject, or refresh transfer status. Requires payouts.read / payouts.manage."},
+        {"name": "Admin Host Earnings", "description": "Read-only host earnings for admins: balances per host, one host's payout eligibility, and the per-minute earnings ledger. Requires payouts.read."},
         {"name": "Payout Webhooks", "description": "Signed Cashfree Payouts transfer events. Not for app clients."},
         {"name": "Host Earnings", "description": "Read the authenticated host's earnings in rupees (with legacy coin fields), including the hold period."},
         {"name": "Health", "description": "Service and database readiness checks."},
@@ -317,6 +319,7 @@ app.include_router(turn_router)
 app.include_router(pricing_router)
 app.include_router(host_payouts_router)
 app.include_router(admin_payouts_router)
+app.include_router(admin_host_earnings_router)
 app.include_router(payout_webhooks_router)
 
 
