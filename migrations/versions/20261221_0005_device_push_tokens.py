@@ -1,8 +1,12 @@
 """Add device_push_tokens for incoming-call pushes while the app is closed.
 
-Revision ID: 20261221_0002
-Revises: 20261221_0001
+Revision ID: 20261221_0005
+Revises: 20261221_0004
 Create Date: 2026-12-21
+
+First written as 20261221_0002, which the host payouts migration already
+uses; the duplicate left two heads and stopped deploys. A database that
+applied it under the old ID already has the table, so it is not recreated.
 """
 from typing import Sequence, Union
 
@@ -10,13 +14,15 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "20261221_0002"
-down_revision: Union[str, Sequence[str], None] = "20261221_0001"
+revision: str = "20261221_0005"
+down_revision: Union[str, Sequence[str], None] = "20261221_0004"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    if "device_push_tokens" in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.create_table(
         "device_push_tokens",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")),
