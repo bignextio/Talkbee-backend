@@ -1,7 +1,7 @@
 """Host earnings in rupees with a hold period, and host_payouts.
 
-Revision ID: 20261221_0001
-Revises: 20261218_0003
+Revision ID: 20261221_0002
+Revises: 20261221_0001
 Create Date: 2026-12-21
 """
 from typing import Sequence, Union
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "20261221_0001"
-down_revision: Union[str, Sequence[str], None] = "20261218_0003"
+revision: str = "20261221_0002"
+down_revision: Union[str, Sequence[str], None] = "20261221_0001"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
