@@ -201,7 +201,7 @@ class PushService:
             "caller_name": str(call.get("caller_name") or "EmoTalker caller"),
             "caller_profile_image": str(call.get("caller_profile_image") or ""),
             "call_type": str(call.get("call_type") or "audio"),
-            "expires_at": expires_at.isoformat(),
+            "expires_at": expires_at.isoformat(timespec="seconds"),
         }
         outcome = PushOutcome()
         for target in targets:
