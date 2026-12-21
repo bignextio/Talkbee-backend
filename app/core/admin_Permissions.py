@@ -25,6 +25,9 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "offers.manage",
         # Host PAN PDFs (identity documents).
         "kyc_documents.read",
+        # Host payouts: approving sends money through Cashfree.
+        "payouts.read",
+        "payouts.manage",
     },
     AdminRole.ADMIN: {
     },
@@ -34,6 +37,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
     AdminRole.FINANCE: {
         "wallets.adjust",
         "offers.read",
+        "payouts.read",
+        "payouts.manage",
     },
 }
 

@@ -28,6 +28,7 @@ from app.services.presence_service import PresenceConflict, PresenceService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import enqueue_call_cleanup
 from app.services.call_reconnect_service import expire_reconnect_grace
+from app.services.pricing_service import call_rate
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -156,11 +157,8 @@ def _prepare_call(
             else host.video_enabled
         )
 
-        rate = (
-            host.audio_coins_per_minute
-            if payload.call_type == CallType.AUDIO
-            else host.video_coins_per_minute
-        )
+        # Global price from settings; hosts no longer set their own.
+        rate = call_rate(payload.call_type.value)
 
         if not enabled:
             raise LocalizedHTTPException(
