@@ -1,8 +1,9 @@
 """Central application configuration."""
 
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -75,6 +76,15 @@ class Settings(BaseSettings):
     RESEND_FROM_NAME: str = "EmoTalker"
     RESEND_TIMEOUT_SECONDS: float = Field(
         default=10, gt=0, le=60
+    )
+
+    # Browser origins allowed to call the API with credentials (admin panel,
+    # local development). Comma-separated, exact scheme://host[:port], no "*".
+    CORS_ALLOWED_ORIGINS: str = (
+        "https://admin.emotalker.com,"
+        "http://localhost:5500,http://127.0.0.1:5500,"
+        "http://localhost:5501,http://127.0.0.1:5501,"
+        "http://localhost:3000"
     )
 
     # Website account deletion (/api/v1/account-deletion). Comma-separated.
@@ -215,6 +225,41 @@ class Settings(BaseSettings):
             else "https://sandbox.cashfree.com"
         )
         return f"{host}/verification"
+
+    @property
+    def cors_allowed_origins(self) -> list[str]:
+        # Browsers send Origin without a trailing slash; tolerate one in config.
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.CORS_ALLOWED_ORIGINS.split(",")
+            if origin.strip()
+        ]
+
+    @field_validator("CORS_ALLOWED_ORIGINS")
+    @classmethod
+    def validate_cors_allowed_origins(cls, value: str) -> str:
+        # Credentials are allowed, so a wildcard or a malformed entry must
+        # fail at startup rather than silently reject every preflight.
+        # A field validator keeps other settings out of the error message.
+        for origin in (part.strip().rstrip("/") for part in value.split(",")):
+            if not origin:
+                continue
+            parsed = urlsplit(origin)
+            if (
+                "*" in origin
+                or parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+                or parsed.password
+            ):
+                raise ValueError(
+                    "CORS_ALLOWED_ORIGINS entries must be exact origins like "
+                    "https://admin.example.com (no '*', path or query)"
+                )
+        return value
 
     @property
     def account_deletion_allowed_origins(self) -> list[str]:
