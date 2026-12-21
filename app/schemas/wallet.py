@@ -10,9 +10,12 @@ class WalletBalanceData(BaseModel):
     wallet_id: UUID = Field(description="Wallet identifier for the authenticated user.")
     user_id: UUID = Field(description="Authenticated account that owns this wallet.")
     balance_coins: int = Field(description="Current integer coin balance for the authenticated user.")
+    promo_balance_coins: int = Field(default=0, description="Promotional (bonus) coins inside balance_coins; spent first on calls and may expire.")
+    purchased_balance_coins: int = Field(default=0, description="Non-promotional coins: balance_coins minus promo_balance_coins.")
+    promo_expires_at: datetime | None = Field(default=None, description="When the soonest-expiring promotional coins expire, or null.")
 
 class WalletBalanceResponse(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"wallet_id": "55555555-5555-4555-8555-555555555555", "user_id": "33333333-3333-4333-8333-333333333333", "balance_coins": 2500}}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"wallet_id": "55555555-5555-4555-8555-555555555555", "user_id": "33333333-3333-4333-8333-333333333333", "balance_coins": 2500, "promo_balance_coins": 100, "purchased_balance_coins": 2400, "promo_expires_at": "2027-01-20T10:00:00Z"}}]})
     success: bool = True
     data: WalletBalanceData
 
@@ -20,6 +23,7 @@ class WalletTransactionItem(BaseModel):
     id: UUID
     type: str
     amount_coins: int
+    promo_coins: int = Field(default=0, description="How many of amount_coins were promotional (bonus) coins.")
     description: str | None
     call_id: UUID | None
     created_at: datetime
@@ -31,7 +35,7 @@ class WalletTransactionPage(BaseModel):
     limit: int
 
 class WalletTransactionResponse(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"items": [{"id": "55555555-5555-4555-8555-555555555555", "type": "debit", "amount_coins": 10, "description": "TalkBee audio call", "call_id": "22222222-2222-4222-8222-222222222222", "created_at": "2026-11-18T10:30:00Z"}], "total": 1, "page": 1, "limit": 20}}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"items": [{"id": "55555555-5555-4555-8555-555555555555", "type": "debit", "amount_coins": 10, "promo_coins": 10, "description": "TalkBee audio call", "call_id": "22222222-2222-4222-8222-222222222222", "created_at": "2026-11-18T10:30:00Z"}], "total": 1, "page": 1, "limit": 20}}]})
     success: bool = True
     data: WalletTransactionPage
 

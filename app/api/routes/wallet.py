@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
@@ -20,7 +21,16 @@ from app.schemas.wallet import (
     WalletBalanceResponse,
     WalletTransactionResponse,
 )
-from app.services.wallet_service import get_or_create_wallet
+from app.services.wallet_service import (
+    PROMO_EXPIRY_DESCRIPTION,
+    coin_count,
+    expire_due_promo_coins,
+    get_or_create_wallet,
+    promo_balance,
+)
+from app.models.registration_bonus import BonusGrant, BonusCampaign
+from app.schemas.registration_bonus import BonusHistoryResponse
+from app.services.registration_bonus_service import bonus_grant_status
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
 from app.models.promotional_offer import UserPersonalizedOffer
@@ -44,6 +54,7 @@ router = APIRouter(
 WALLET_DESCRIPTION_KEYS = {
     "TalkBee audio call": "wallet.description.audio_call",
     "TalkBee video call": "wallet.description.video_call",
+    PROMO_EXPIRY_DESCRIPTION: "wallet.description.promo_expired",
 }
 
 
@@ -70,7 +81,9 @@ def localize_wallet_description(
     summary="Get My Wallet Balance",
     description=(
         "Returns the wallet ID, owner ID, and integer coin "
-        "balance for the authenticated user. If no wallet "
+        "balance for the authenticated user, split into "
+        "promotional (bonus) and purchased coins; promotional "
+        "coins are spent first and expire. If no wallet "
         "exists, an empty zero-balance wallet is created "
         "atomically; existing balances are never changed."
     ),
@@ -97,6 +110,20 @@ def get_wallet(
             db,
             current_user.id,
         )
+        if promo_balance(wallet) > 0:
+            # Show the balance without promotional coins that already expired.
+            expire_due_promo_coins(db, current_user.id)
+
+        promo_expires_at = (
+            db.scalar(
+                select(func.min(BonusGrant.expires_at)).where(
+                    BonusGrant.wallet_id == wallet.id,
+                    BonusGrant.coins_remaining > 0,
+                )
+            )
+            if promo_balance(wallet) > 0
+            else None
+        )
 
         db.commit()
 
@@ -119,6 +146,9 @@ def get_wallet(
             "wallet_id": wallet.id,
             "user_id": wallet.user_id,
             "balance_coins": wallet.balance_coins,
+            "promo_balance_coins": promo_balance(wallet),
+            "purchased_balance_coins": wallet.balance_coins - promo_balance(wallet),
+            "promo_expires_at": promo_expires_at,
         },
     }
 
@@ -190,6 +220,7 @@ def list_wallet_transactions(
                     "id": row.id,
                     "type": row.transaction_type,
                     "amount_coins": row.amount_coins,
+                    "promo_coins": coin_count(getattr(row, "promo_coins", 0)),
                     "description": localize_wallet_description(
                         row.description,
                         language,
@@ -204,6 +235,57 @@ def list_wallet_transactions(
             "limit": limit,
         },
     }
+
+
+@router.get(
+    "/bonus-history",
+    response_model=BonusHistoryResponse,
+    summary="List My Bonus Coins",
+    description=(
+        "Lists promotional bonus coins credited to the authenticated "
+        "user, newest first: the registration bonus with its amount, "
+        "remaining, spent and expired coins, expiry, campaign and wallet "
+        "ledger entry. Requires a Bearer access token. Request body: none."
+    ),
+    responses={
+        200: {"description": "The user's bonuses."},
+        401: {"description": "Authentication required."},
+    },
+)
+def list_bonus_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(BonusGrant, BonusCampaign.campaign_code)
+        .join(BonusCampaign, BonusCampaign.id == BonusGrant.campaign_id)
+        .where(BonusGrant.user_id == current_user.id)
+        .order_by(BonusGrant.created_at.desc(), BonusGrant.id.desc())
+    ).all()
+    items = []
+    for grant, campaign_code in rows:
+        overdue = grant.coins_remaining if grant.expires_at <= now else 0
+        expired = grant.coins_expired + overdue
+        remaining = grant.coins_remaining - overdue
+        items.append({
+            "id": grant.id,
+            "bonus_type": "REGISTRATION_BONUS",
+            "transaction_type": "registration_bonus",
+            "wallet_transaction_id": grant.wallet_transaction_id,
+            "status": "SUCCESS",
+            "coins": grant.coins_granted,
+            "coins_remaining": remaining,
+            "coins_used": grant.coins_granted - expired - remaining,
+            "coins_expired": expired,
+            "grant_status": bonus_grant_status(grant, now),
+            "expires_at": grant.expires_at,
+            "description": grant.description,
+            "message": grant.notification_message,
+            "campaign_code": campaign_code,
+            "created_at": grant.created_at,
+        })
+    return {"success": True, "data": {"items": items, "total": len(items)}}
 
 
 @router.get(

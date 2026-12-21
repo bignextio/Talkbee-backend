@@ -26,6 +26,7 @@ from app.models.promotional_offer import (
 from app.models.referral import ReferralCode, Referral, ReferralReward
 from app.models.kyc_verification import PanDocument, PanVerification, UpiVerification
 from app.models.user_profile import UserProfile
+from app.models.registration_bonus import BonusCampaign, BonusGrant, UserSignupAttribution
 from app.models.user_report import UserReport, ReportReason, ReportStatus
 from app.models.report_moderation_action import (
     ModerationAction,
@@ -33,6 +34,7 @@ from app.models.report_moderation_action import (
 )
 
 __all__ = [
+    "BonusCampaign", "BonusGrant", "UserSignupAttribution",
     "PanDocument", "PanVerification", "UpiVerification",
     "ReferralCode", "Referral", "ReferralReward",
     "User",

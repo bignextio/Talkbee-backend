@@ -307,5 +307,10 @@
     "payout.not_found": "ಪಾವತಿ ಕಂಡುಬಂದಿಲ್ಲ.",
     "payout.cannot_cancel": "ಅನುಮೋದನೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ಪಾವತಿಗಳನ್ನು ಮಾತ್ರ ರದ್ದುಗೊಳಿಸಬಹುದು.",
     "payout.invalid_state": "ಈ ಪಾವತಿಯನ್ನು ಇನ್ನು ಬದಲಾಯಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
-    "payout.webhook_invalid": "ಅಮಾನ್ಯ ವೆಬ್‌ಹುಕ್ ಸಹಿ."
+    "payout.webhook_invalid": "ಅಮಾನ್ಯ ವೆಬ್‌ಹುಕ್ ಸಹಿ.",
+    "wallet.description.promo_expired": "EmoTalker ಪ್ರಚಾರ ನಾಣ್ಯಗಳ ಅವಧಿ ಮುಗಿದಿದೆ",
+    "marketing.invalid_config": "ಅಮಾನ್ಯ ಬೋನಸ್ ಸಂರಚನೆ: {reason}",
+    "marketing.campaign_not_found": "ಬೋನಸ್ ಸಂರಚನೆ ಕಂಡುಬಂದಿಲ್ಲ.",
+    "marketing.campaign_code_exists": "ಈ ಕೋಡ್‌ನ ಬೋನಸ್ ಅಭಿಯಾನ ಈಗಾಗಲೇ ಅಸ್ತಿತ್ವದಲ್ಲಿದೆ.",
+    "marketing.invalid_period": "ಅಮಾನ್ಯ ಅವಧಿ: date_to, date_from ನಂತರ ಇರಬೇಕು ಮತ್ತು ಅವಧಿ ಗರಿಷ್ಠ 366 ದಿನಗಳು."
 }

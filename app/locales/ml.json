@@ -307,5 +307,10 @@
     "payout.not_found": "പേഔട്ട് കണ്ടെത്തിയില്ല.",
     "payout.cannot_cancel": "അംഗീകാരത്തിനായി കാത്തിരിക്കുന്ന പേഔട്ടുകൾ മാത്രമേ റദ്ദാക്കാൻ കഴിയൂ.",
     "payout.invalid_state": "ഈ പേഔട്ട് ഇനി മാറ്റാൻ കഴിയില്ല.",
-    "payout.webhook_invalid": "അസാധുവായ വെബ്‌ഹുക്ക് ഒപ്പ്."
+    "payout.webhook_invalid": "അസാധുവായ വെബ്‌ഹുക്ക് ഒപ്പ്.",
+    "wallet.description.promo_expired": "EmoTalker പ്രൊമോഷണൽ കോയിനുകൾ കാലഹരണപ്പെട്ടു",
+    "marketing.invalid_config": "അസാധുവായ ബോണസ് ക്രമീകരണം: {reason}",
+    "marketing.campaign_not_found": "ബോണസ് ക്രമീകരണം കണ്ടെത്തിയില്ല.",
+    "marketing.campaign_code_exists": "ഈ കോഡുള്ള ബോണസ് ക്യാമ്പെയ്ൻ ഇതിനകം നിലവിലുണ്ട്.",
+    "marketing.invalid_period": "അസാധുവായ കാലയളവ്: date_to, date_from-ന് ശേഷമായിരിക്കണം, കാലയളവ് പരമാവധി 366 ദിവസം."
 }

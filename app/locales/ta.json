@@ -307,5 +307,10 @@
     "payout.not_found": "பணம் பெறுதல் கிடைக்கவில்லை.",
     "payout.cannot_cancel": "ஒப்புதலுக்காக காத்திருக்கும் பணம் பெறுதல்களை மட்டுமே ரத்து செய்யலாம்.",
     "payout.invalid_state": "இந்த பணம் பெறுதலை இனி மாற்ற முடியாது.",
-    "payout.webhook_invalid": "தவறான வெப்ஹூக் கையொப்பம்."
+    "payout.webhook_invalid": "தவறான வெப்ஹூக் கையொப்பம்.",
+    "wallet.description.promo_expired": "EmoTalker விளம்பர நாணயங்கள் காலாவதியாகிவிட்டன",
+    "marketing.invalid_config": "தவறான போனஸ் அமைப்பு: {reason}",
+    "marketing.campaign_not_found": "போனஸ் அமைப்பு கிடைக்கவில்லை.",
+    "marketing.campaign_code_exists": "இந்தக் குறியீட்டுடன் போனஸ் பிரச்சாரம் ஏற்கனவே உள்ளது.",
+    "marketing.invalid_period": "தவறான காலம்: date_to, date_from-க்குப் பிறகு இருக்க வேண்டும், காலம் அதிகபட்சம் 366 நாட்கள்."
 }

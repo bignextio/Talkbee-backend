@@ -94,6 +94,11 @@ def context(monkeypatch):
         refresh_service,
     )
 
+    # The registration bonus runs in its own transaction; tests in
+    # test_registration_bonus.py cover it.
+    monkeypatch.setattr(auth, "record_signup_attribution", MagicMock())
+    monkeypatch.setattr(auth, "process_registration_bonus", MagicMock(return_value=None))
+
     client = TestClient(app)
 
     try:

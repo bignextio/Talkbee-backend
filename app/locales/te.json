@@ -307,5 +307,10 @@
     "payout.not_found": "చెల్లింపు కనుగొనబడలేదు.",
     "payout.cannot_cancel": "ఆమోదం కోసం వేచి ఉన్న చెల్లింపులను మాత్రమే రద్దు చేయవచ్చు.",
     "payout.invalid_state": "ఈ చెల్లింపును ఇకపై మార్చలేరు.",
-    "payout.webhook_invalid": "చెల్లని వెబ్‌హుక్ సంతకం."
+    "payout.webhook_invalid": "చెల్లని వెబ్‌హుక్ సంతకం.",
+    "wallet.description.promo_expired": "EmoTalker ప్రమోషనల్ కాయిన్ల గడువు ముగిసింది",
+    "marketing.invalid_config": "చెల్లని బోనస్ కాన్ఫిగరేషన్: {reason}",
+    "marketing.campaign_not_found": "బోనస్ కాన్ఫిగరేషన్ కనుగొనబడలేదు.",
+    "marketing.campaign_code_exists": "ఈ కోడ్‌తో బోనస్ ప్రచారం ఇప్పటికే ఉంది.",
+    "marketing.invalid_period": "చెల్లని వ్యవధి: date_to, date_from తర్వాత ఉండాలి మరియు వ్యవధి గరిష్టంగా 366 రోజులు."
 }

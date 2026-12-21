@@ -307,5 +307,10 @@
     "payout.not_found": "Payout not found.",
     "payout.cannot_cancel": "Only payouts awaiting approval can be cancelled.",
     "payout.invalid_state": "This payout can no longer be changed.",
-    "payout.webhook_invalid": "Invalid webhook signature."
+    "payout.webhook_invalid": "Invalid webhook signature.",
+    "wallet.description.promo_expired": "EmoTalker promotional coins expired",
+    "marketing.invalid_config": "Invalid bonus configuration: {reason}",
+    "marketing.campaign_not_found": "Bonus configuration not found.",
+    "marketing.campaign_code_exists": "A bonus campaign with this code already exists.",
+    "marketing.invalid_period": "Invalid period: date_to must be after date_from and the period at most 366 days."
 }

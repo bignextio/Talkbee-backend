@@ -5,16 +5,26 @@ Each tick (OFFER_WORKER_POLL_SECONDS) expires overdue offers. Once per
 pass and analyzes eligible users in batches of OFFER_GENERATION_BATCH_SIZE,
 one transaction per user. Caps, cooldowns and the open-offer unique index keep
 it from creating duplicates even if passes overlap.
+
+Each tick also retries registration bonuses that failed during sign-in, and
+expires overdue promotional (bonus) coins one wallet per transaction, so
+balances drop even for users who are not active.
 """
 
 import asyncio
 import logging
 from datetime import datetime, timezone
 
+from sqlalchemy import select
+
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.models.registration_bonus import BonusGrant
 from app.models.user import User
+from app.models.wallet import Wallet
 from app.services.offer_behavior_service import build_platform_stats
+from app.services.registration_bonus_service import pending_bonus_user_ids, process_registration_bonus
+from app.services.wallet_service import expire_promo_coins_locked
 from app.services.personalized_offer_service import (
     PersonalizedOfferService,
     claim_generation_run,
@@ -36,6 +46,43 @@ def expire_offers() -> int:
         total += expired
         if expired < EXPIRY_BATCH:
             return total
+
+
+def expire_promo_coins(now: datetime | None = None, limit: int = EXPIRY_BATCH) -> int:
+    """Expire overdue bonus coins in up to ``limit`` wallets; returns coins removed."""
+    now = now or datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        wallet_ids = db.scalars(
+            select(BonusGrant.wallet_id)
+            .where(BonusGrant.coins_remaining > 0, BonusGrant.expires_at <= now)
+            .group_by(BonusGrant.wallet_id)
+            .limit(limit)
+        ).all()
+    total = 0
+    for wallet_id in wallet_ids:
+        try:
+            with SessionLocal() as db:
+                wallet = db.scalar(select(Wallet).where(Wallet.id == wallet_id).with_for_update(skip_locked=True))
+                if wallet is None:
+                    continue
+                total += expire_promo_coins_locked(db, wallet, now)
+                db.commit()
+        except Exception:
+            logger.exception("Promotional coin expiry failed for wallet %s", wallet_id)
+    return total
+
+
+def retry_registration_bonuses(now: datetime | None = None) -> int:
+    """Retry registration bonuses that failed during sign-in; returns bonuses credited."""
+    now = now or datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        user_ids = pending_bonus_user_ids(db, now)
+    credited = 0
+    for user_id in user_ids:
+        with SessionLocal() as db:
+            if process_registration_bonus(db, user_id) is not None:
+                credited += 1
+    return credited
 
 
 def run_generation_pass(now: datetime | None = None, batch_size: int | None = None) -> dict:
@@ -87,6 +134,12 @@ def tick() -> None:
     expired = expire_offers()
     if expired:
         logger.info("Expired %d personalized offers", expired)
+    retried = retry_registration_bonuses()
+    if retried:
+        logger.info("Credited %d pending registration bonuses", retried)
+    promo_expired = expire_promo_coins()
+    if promo_expired:
+        logger.info("Expired %d promotional coins", promo_expired)
     run_generation_pass()
 
 

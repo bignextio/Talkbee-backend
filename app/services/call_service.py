@@ -29,6 +29,7 @@ from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import enqueue_call_cleanup
 from app.services.call_reconnect_service import expire_reconnect_grace
 from app.services.pricing_service import call_rate
+from app.services.wallet_service import expire_promo_coins_locked
 
 ACTIVE = ("initiated", "ringing", "accepted", "connecting", "ongoing")
 
@@ -180,6 +181,10 @@ def _prepare_call(
             .where(Wallet.user_id == caller.id)
             .with_for_update()
         ).scalar_one_or_none()
+
+        if wallet is not None:
+            # Expired promotional coins do not count towards the minimum.
+            expire_promo_coins_locked(db, wallet)
 
         minimum = (
             rate

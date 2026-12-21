@@ -307,5 +307,10 @@
     "payout.not_found": "पेआउट नहीं मिला।",
     "payout.cannot_cancel": "केवल स्वीकृति की प्रतीक्षा वाले पेआउट रद्द किए जा सकते हैं।",
     "payout.invalid_state": "इस पेआउट को अब बदला नहीं जा सकता।",
-    "payout.webhook_invalid": "अमान्य वेबहुक हस्ताक्षर।"
+    "payout.webhook_invalid": "अमान्य वेबहुक हस्ताक्षर।",
+    "wallet.description.promo_expired": "EmoTalker प्रमोशनल कॉइन समाप्त हो गए",
+    "marketing.invalid_config": "अमान्य बोनस कॉन्फ़िगरेशन: {reason}",
+    "marketing.campaign_not_found": "बोनस कॉन्फ़िगरेशन नहीं मिला।",
+    "marketing.campaign_code_exists": "इस कोड वाला बोनस अभियान पहले से मौजूद है।",
+    "marketing.invalid_period": "अमान्य अवधि: date_to, date_from के बाद होनी चाहिए और अवधि अधिकतम 366 दिन।"
 }
