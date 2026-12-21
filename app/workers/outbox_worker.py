@@ -14,7 +14,9 @@ from app.models.outbox_event import OutboxEvent
 from app.models.host import Host
 from app.models.user import User
 from app.core.localization import detect_language, translate
+from app.services import host_background_service as host_background
 from app.services.presence_service import PresenceService
+from app.services.push_service import PushService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import process_termination_request
 
@@ -195,6 +197,8 @@ async def run():
 
     presence = PresenceService(redis)
 
+    push = PushService()
+
     livekit = None
 
     try:
@@ -282,6 +286,22 @@ async def run():
                         kind,
                         data,
                     )
+
+                    # Ring (or stop ringing) a host whose app is closed.
+                    # A push failure must not redeliver the event above.
+                    try:
+                        await host_background.handle_host_event(
+                            presence,
+                            push,
+                            kind,
+                            host_id,
+                            data,
+                        )
+                    except Exception as push_exc:
+                        log.warning(
+                            "Host push failed (%s)",
+                            type(push_exc).__name__,
+                        )
 
                 await asyncio.to_thread(
                     _mark,

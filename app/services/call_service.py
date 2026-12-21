@@ -500,6 +500,13 @@ def _transition_host_call(db: Session, user_id: uuid.UUID, call_id: uuid.UUID, a
         raise
 
 
+async def _reset_missed_calls(presence: PresenceService, host_id) -> None:
+    """The host answered (accepted or declined), so they are not away."""
+    try:
+        await presence.reset_missed_calls(host_id)
+    except Exception:
+        pass
+
 async def accept_call(db: Session, user: User, call_id: uuid.UUID, presence: PresenceService):
     result = await run_in_threadpool(_transition_host_call, db, user.id, call_id, "accept")
     _, host_id, _, _, _, _ = result
@@ -508,6 +515,7 @@ async def accept_call(db: Session, user: User, call_id: uuid.UUID, presence: Pre
     except Exception:
         # PostgreSQL is authoritative; timeout/reconciliation can repair Redis.
         pass
+    await _reset_missed_calls(presence, host_id)
     return {"success": True, "message": "Call accepted successfully", "data": {"call_id": result[0], "status": result[3], "call_type": result[4], "room_name": result[5]}}
 
 async def reject_call(db: Session, user: User, call_id: uuid.UUID, reason: str, presence: PresenceService):
@@ -516,6 +524,7 @@ async def reject_call(db: Session, user: User, call_id: uuid.UUID, reason: str, 
         await presence.release_host_reservation(db, result[1], call_id)
     except Exception:
         pass
+    await _reset_missed_calls(presence, result[1])
     return {"success": True, "message": "Call rejected successfully", "data": {"call_id": result[0], "status": result[3]}}
 
 def _incoming_calls(db: Session, user_id: uuid.UUID):

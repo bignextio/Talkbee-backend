@@ -53,6 +53,7 @@ from app.schemas.host_presence import (
     HostWebSocketTicketData,
     HostWebSocketTicketResponse,
 )
+from app.services import host_background_service as host_background
 from app.services.presence_service import (
     PresenceConflict,
     PresenceService,
@@ -319,6 +320,13 @@ async def set_my_host_availability(
         )
     except (PresenceConflict, PresenceStorageUnavailable) as exc:
         _raise_presence_http_error(exc)
+    # Stay reachable by push after the app closes (or stop being).
+    await host_background.after_availability_change(
+        presence,
+        host_id=host.id,
+        user_id=current_user.id,
+        accepting=request.accepting_calls,
+    )
 
     return HostAvailabilityResponse(
         message=translate(
@@ -807,6 +815,12 @@ async def host_presence_websocket(
                             host_id,
                             client_event.data.accepting_calls,
                             user_id=user_id,
+                        )
+                        await host_background.after_availability_change(
+                            presence,
+                            host_id=host_id,
+                            user_id=user_id,
+                            accepting=client_event.data.accepting_calls,
                         )
 
                 except PermissionError:
