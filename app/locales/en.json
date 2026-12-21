@@ -294,5 +294,18 @@
     "verification.host_only": "Only hosts can verify PAN and UPI for payouts.",
     "turn.unavailable": "Calling relay is temporarily unavailable. Please try again later.",
     "turn.upstream_error": "Calling relay could not be set up. Please try again later.",
-    "turn.rate_limited": "Too many requests for calling relay. Please try again later."
+    "turn.rate_limited": "Too many requests for calling relay. Please try again later.",
+    "payout.host_only": "Only hosts can request payouts.",
+    "payout.disabled": "Payouts are not available right now.",
+    "payout.not_configured": "Payouts are not available right now.",
+    "payout.storage_unavailable": "Payouts are temporarily unavailable. Please try again later.",
+    "payout.kyc_required": "Verify your PAN and UPI ID before requesting a payout.",
+    "payout.already_open": "You already have a payout in progress.",
+    "payout.insufficient_balance": "The amount is more than your available balance of ₹{available}.",
+    "payout.below_minimum": "The minimum payout is ₹{minimum}.",
+    "payout.above_maximum": "The maximum payout is ₹{maximum}.",
+    "payout.not_found": "Payout not found.",
+    "payout.cannot_cancel": "Only payouts awaiting approval can be cancelled.",
+    "payout.invalid_state": "This payout can no longer be changed.",
+    "payout.webhook_invalid": "Invalid webhook signature."
 }

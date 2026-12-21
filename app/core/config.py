@@ -155,6 +155,51 @@ class Settings(BaseSettings):
     CLOUDFLARE_TURN_RATE_LIMIT_MAX_REQUESTS: int = Field(default=30, ge=1)
     CLOUDFLARE_TURN_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=600, ge=10)
 
+    # Global call pricing: every host charges the same. 1 coin is worth
+    # COIN_VALUE_PAISE paise (100 = Rs 1), so 10 coins per minute = Rs 10.
+    CALL_AUDIO_COINS_PER_MINUTE: int = Field(default=10, ge=1, le=10000)
+    CALL_VIDEO_COINS_PER_MINUTE: int = Field(default=20, ge=1, le=10000)
+    COIN_VALUE_PAISE: int = Field(default=100, ge=1, le=100000)
+    # Share of each billed minute credited to the host, in rupees.
+    HOST_EARNINGS_PERCENT: int = Field(default=50, ge=0, le=100)
+    # Earnings become withdrawable this many days after the call minute.
+    HOST_EARNINGS_HOLD_DAYS: int = Field(default=7, ge=0, le=90)
+
+    # Host payouts through Cashfree Payouts (UPI). Separate keys from
+    # Secure ID verification; admin approval sends the money.
+    PAYOUTS_ENABLED: bool = False
+    PAYOUT_MIN_AMOUNT_INR: int = Field(default=500, ge=1)
+    PAYOUT_MAX_AMOUNT_INR: int = Field(default=100000, ge=1)
+    CASHFREE_PAYOUT_CLIENT_ID: str = ""
+    CASHFREE_PAYOUT_CLIENT_SECRET: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+    CASHFREE_PAYOUT_ENV: Literal["sandbox", "production"] = "sandbox"
+    CASHFREE_PAYOUT_API_VERSION: str = Field(
+        default="2024-01-01", pattern=r"^\d{4}-\d{2}-\d{2}$"
+    )
+    CASHFREE_PAYOUT_TIMEOUT: float = Field(default=30, gt=0, le=120)
+    # Optional 2FA public key (PEM) when the server IP is not whitelisted.
+    # "\n" escapes are accepted so it fits on one .env line.
+    CASHFREE_PAYOUT_PUBLIC_KEY: SecretStr = Field(
+        default_factory=lambda: SecretStr("")
+    )
+
+    @property
+    def cashfree_payout_base_url(self) -> str:
+        host = (
+            "https://api.cashfree.com"
+            if self.CASHFREE_PAYOUT_ENV == "production"
+            else "https://sandbox.cashfree.com"
+        )
+        return f"{host}/payout"
+
+    @model_validator(mode="after")
+    def validate_payout_limits(self):
+        if self.PAYOUT_MIN_AMOUNT_INR > self.PAYOUT_MAX_AMOUNT_INR:
+            raise ValueError("PAYOUT_MIN_AMOUNT_INR must not exceed PAYOUT_MAX_AMOUNT_INR")
+        return self
+
     @property
     def cloudflare_turn_configured(self) -> bool:
         return bool(

@@ -294,5 +294,18 @@
     "verification.host_only": "पेआउट के लिए केवल होस्ट ही PAN और UPI सत्यापित कर सकते हैं।",
     "turn.unavailable": "कॉलिंग रिले अभी उपलब्ध नहीं है। कृपया बाद में फिर से प्रयास करें।",
     "turn.upstream_error": "कॉलिंग रिले सेट नहीं हो सका। कृपया बाद में फिर से प्रयास करें।",
-    "turn.rate_limited": "कॉलिंग रिले के लिए बहुत अधिक अनुरोध। कृपया बाद में फिर से प्रयास करें।"
+    "turn.rate_limited": "कॉलिंग रिले के लिए बहुत अधिक अनुरोध। कृपया बाद में फिर से प्रयास करें।",
+    "payout.host_only": "केवल होस्ट ही पेआउट का अनुरोध कर सकते हैं।",
+    "payout.disabled": "पेआउट अभी उपलब्ध नहीं है।",
+    "payout.not_configured": "पेआउट अभी उपलब्ध नहीं है।",
+    "payout.storage_unavailable": "पेआउट अस्थायी रूप से उपलब्ध नहीं है। कृपया बाद में पुनः प्रयास करें।",
+    "payout.kyc_required": "पेआउट का अनुरोध करने से पहले अपना PAN और UPI ID सत्यापित करें।",
+    "payout.already_open": "आपका एक पेआउट पहले से प्रक्रिया में है।",
+    "payout.insufficient_balance": "राशि आपके उपलब्ध बैलेंस ₹{available} से अधिक है।",
+    "payout.below_minimum": "न्यूनतम पेआउट ₹{minimum} है।",
+    "payout.above_maximum": "अधिकतम पेआउट ₹{maximum} है।",
+    "payout.not_found": "पेआउट नहीं मिला।",
+    "payout.cannot_cancel": "केवल स्वीकृति की प्रतीक्षा वाले पेआउट रद्द किए जा सकते हैं।",
+    "payout.invalid_state": "इस पेआउट को अब बदला नहीं जा सकता।",
+    "payout.webhook_invalid": "अमान्य वेबहुक हस्ताक्षर।"
 }

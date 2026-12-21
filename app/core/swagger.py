@@ -27,6 +27,10 @@ SWAGGER_SECTIONS = {
     "account-deletion": "Account Deletion",
     "verification": "Verification",
     "turn": "TURN",
+    "pricing": "Pricing",
+    "host-payouts": "Host Payouts",
+    "admin-payouts": "Admin Payouts",
+    "payout-webhooks": "Payout Webhooks",
 }
 
 
