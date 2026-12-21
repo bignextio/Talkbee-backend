@@ -307,5 +307,22 @@
     "payout.not_found": "Payout not found.",
     "payout.cannot_cancel": "Only payouts awaiting approval can be cancelled.",
     "payout.invalid_state": "This payout can no longer be changed.",
-    "payout.webhook_invalid": "Invalid webhook signature."
+    "payout.webhook_invalid": "Invalid webhook signature.",
+    "wallet.description.promo_expired": "EmoTalker promotional coins expired",
+    "marketing.invalid_config": "Invalid bonus configuration: {reason}",
+    "marketing.campaign_not_found": "Bonus configuration not found.",
+    "marketing.campaign_code_exists": "A bonus campaign with this code already exists.",
+    "marketing.invalid_period": "Invalid period: date_to must be after date_from and the period at most 366 days.",
+    "referral.program_unavailable": "The referral program is not accepting new referrals right now.",
+    "referral.rate_limited": "Too many referral requests. Please try again later.",
+    "referral.click_tracking_unavailable": "Referral link tracking is not configured.",
+    "referral.worker_unauthorized": "Referral link service authentication failed.",
+    "referral.share_message": "Join me on EmoTalker! Sign up with my link and get {coins} bonus coins: {link}",
+    "notification.referral_reward_referrer": "Your friend joined EmoTalker! {coins} referral coins were added to your wallet.",
+    "notification.referral_reward_referred": "Referral reward: {coins} coins were added to your wallet.",
+    "admin_referral.not_found": "Referral not found.",
+    "admin_referral.not_approvable": "Only referrals that qualified and are awaiting review can be approved.",
+    "admin_referral.not_rejectable": "This referral was already rewarded, rejected or expired.",
+    "admin_referral.participant_inactive": "A participant's account is no longer active.",
+    "admin_referral.invalid_settings": "Invalid referral settings: {reason}"
 }

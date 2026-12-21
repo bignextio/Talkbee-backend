@@ -43,8 +43,11 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_kyc import router as admin_kyc_router
 from app.api.routes.admin_offers import router as admin_offers_router
+from app.api.routes.admin_marketing import router as admin_marketing_router
 from app.api.routes.devices import router as devices_router
 from app.api.routes.referrals import router as referrals_router
+from app.api.routes.referrals_v1 import router as referrals_v1_router
+from app.api.routes.admin_referrals import router as admin_referrals_router
 from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.account_deletion_web import (
     PREFIX as ACCOUNT_DELETION_WEB_PREFIX,
@@ -154,6 +157,8 @@ app = FastAPI(
         {"name": "Wallet", "description": "Read the authenticated user's integer coin balance and wallet transaction ledger."},
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
+        {"name": "Admin Marketing", "description": "Registration bonus coins: global default and campaign configuration, and bonus analytics. Requires marketing permissions."},
+        {"name": "Admin Referrals", "description": "Referral Management: program settings, funnel statistics, referral search, CSV export, and approval or rejection of referrals held for review. Requires referrals permissions."},
         {"name": "Admin KYC", "description": "Host identity documents kept from DigiLocker PAN verification. Requires kyc_documents.read; every download is audited."},
         {"name": "Pricing", "description": "Global per-minute call prices in coins and rupees; hosts also see their share."},
         {"name": "Host Payouts", "description": "Hosts with verified PAN and UPI withdraw rupee earnings (minimum Rs 500 by default) and track payout status."},
@@ -307,9 +312,12 @@ app.include_router(host_calls_router)
 app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
 app.include_router(admin_offers_router)
+app.include_router(admin_marketing_router)
 app.include_router(devices_router)
 app.include_router(admin_kyc_router)
 app.include_router(referrals_router)
+app.include_router(referrals_v1_router)
+app.include_router(admin_referrals_router)
 app.include_router(account_deletion_router)
 app.include_router(account_deletion_web_router)
 app.include_router(reports_router)

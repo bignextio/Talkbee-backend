@@ -68,6 +68,7 @@ def test_wallet_balance_returns_owner_wallet_and_positive_balance(wallet_client)
     assert response.status_code == 200
     assert response.json() == {"success": True, "data": {
         "wallet_id": str(wallet.id), "user_id": str(user.id), "balance_coins": 125,
+        "promo_balance_coins": 0, "purchased_balance_coins": 125, "promo_expires_at": None,
     }}
     assert db.commits == 1
 

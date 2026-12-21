@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,7 +23,13 @@ from app.models.wallet import Wallet
 from app.models.host import Host
 from app.schemas.account import AccountResponse, AccountHost
 from app.schemas.referral import ReferralCodeRequest
-from app.services.referral_service import claim_referral
+from app.core.client_ip import client_ip
+from app.core.config import settings as app_settings
+from app.services.referral_service import attribute_signup, claim_referral
+from app.services.registration_bonus_service import (
+    process_registration_bonus,
+    record_signup_attribution,
+)
 from app.schemas.refresh_token import RefreshTokenRequest, RefreshTokenResponse
 from app.services.google_auth import verify_google_token
 from app.services.google_user_service import (
@@ -58,7 +64,9 @@ class GoogleLoginRequest(BaseModel):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
-                {"id_token": "<google_id_token>"}
+                {"id_token": "<google_id_token>"},
+                {"id_token": "<google_id_token>", "campaign_code": "TEA2027", "app_version": "1.4.0"},
+                {"id_token": "<google_id_token>", "install_referral_code": "A1B2C3D4E5", "app_version": "1.4.0"},
             ]
         }
     )
@@ -67,6 +75,25 @@ class GoogleLoginRequest(BaseModel):
         description="Google ID token obtained by the client from Google Sign-In."
     )
     referral_code: str | None = Field(default=None, description="Optional referral code, attributed only when creating a new account. Existing accounts cannot claim at login.")
+    campaign_code: str | None = Field(
+        default=None, max_length=200,
+        description=(
+            "Optional marketing campaign code from the Play install referrer (utm_campaign), "
+            "e.g. TEA2027. Used only when creating a new account; malformed codes are ignored."
+        ),
+    )
+    app_version: str | None = Field(
+        default=None, max_length=50,
+        description="Optional app version such as 1.4.0, checked against a campaign's minimum app version.",
+    )
+    install_referral_code: str | None = Field(
+        default=None, max_length=64,
+        description=(
+            "Optional referral code read from the Play install referrer. Used only when creating a "
+            "new account and validated on the server; an invalid or ineligible code is ignored and "
+            "never fails sign-in. Ignored when referral_code is also sent."
+        ),
+    )
 
     @field_validator("referral_code")
     @classmethod
@@ -441,6 +468,25 @@ def logout(
     }
 
 
+def _registration_bonus(db: Session, user_id) -> dict | None:
+    """Credit a new account's registration bonus; sign-in never fails because of it.
+
+    A bonus that fails here stays pending and the offer worker retries it.
+    """
+    result = process_registration_bonus(db, user_id)
+    if result is None:
+        return None
+    return {
+        "grant_id": str(result.grant_id),
+        "coins": result.coins,
+        "expires_at": result.expires_at.isoformat(),
+        "campaign_code": result.campaign_code,
+        "description": result.description,
+        "message": result.message,
+        "wallet_transaction_id": str(result.wallet_transaction_id),
+    }
+
+
 # --------------------------------------------------
 # GOOGLE LOGIN / REGISTRATION
 # --------------------------------------------------
@@ -454,6 +500,9 @@ def logout(
         "TalkBee account, and returns a Bearer access/refresh "
         "token pair. A new account returns HTTP 201; "
         "an existing account returns HTTP 200. "
+        "A new account may receive the first-registration bonus "
+        "(global default, or the campaign named by campaign_code); "
+        "registration_bonus describes it when this request credited it. "
         "No TalkBee Bearer token is required for this operation."
     ),
     responses={
@@ -479,12 +528,17 @@ def logout(
                             "tokens": {
                                 "type": "object"
                             },
+                            "registration_bonus": {
+                                "type": ["object", "null"],
+                                "description": "Bonus credited by this request, otherwise null.",
+                            },
                         },
                     },
                     "example": {
                         "success": True,
                         "message": "Login successful",
                         "is_new_user": False,
+                        "registration_bonus": None,
                         "user": {
                             "id": "33333333-3333-4333-8333-333333333333",
                             "google_id": "google-subject",
@@ -525,12 +579,25 @@ def logout(
                             "tokens": {
                                 "type": "object"
                             },
+                            "registration_bonus": {
+                                "type": ["object", "null"],
+                                "description": "Bonus credited by this request, otherwise null.",
+                            },
                         },
                     },
                     "example": {
                         "success": True,
                         "message": "Registration successful",
                         "is_new_user": True,
+                        "registration_bonus": {
+                            "grant_id": "77777777-7777-4777-8777-777777777777",
+                            "coins": 100,
+                            "expires_at": "2027-01-20T10:00:00Z",
+                            "campaign_code": "TEA2027",
+                            "description": "Welcome to EmoTalker",
+                            "message": "Welcome to EmoTalker! You've received 100 FREE coins for joining us.",
+                            "wallet_transaction_id": "88888888-8888-4888-8888-888888888888",
+                        },
                         "user": {
                             "id": "33333333-3333-4333-8333-333333333333",
                             "google_id": "google-subject",
@@ -567,6 +634,7 @@ def logout(
 def google_login(
     request: GoogleLoginRequest,
     response: Response,
+    http_request: Request,
     db: Session = Depends(get_db),
     language: str = Depends(get_request_language),
 ):
@@ -596,9 +664,32 @@ def google_login(
                 db,
                 user.id,
                 request.referral_code,
+                source="signup",
+                ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
+            )
+        elif is_new_user and request.install_referral_code:
+            # Lenient: a bad install referrer must never block registration.
+            attribute_signup(
+                db,
+                user.id,
+                request.install_referral_code,
+                source="install_referrer",
+                campaign=request.campaign_code,
+                ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
             )
 
-        user.last_login_at = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc)
+        if is_new_user:
+            # Committed with the account; the bonus itself runs afterwards.
+            record_signup_attribution(
+                db,
+                user,
+                campaign_code=request.campaign_code,
+                app_version=request.app_version,
+                registered_at=now,
+            )
+
+        user.last_login_at = now
         token_version = getattr(user, "token_version", 0) or 0
         access_token = (
             create_access_token(user.id)
@@ -680,6 +771,8 @@ def google_login(
             ),
         )
 
+    registration_bonus = _registration_bonus(db, user.id) if is_new_user else None
+
     if is_new_user:
         response.status_code = status.HTTP_201_CREATED
 
@@ -696,6 +789,7 @@ def google_login(
             language,
         ),
         "is_new_user": is_new_user,
+        "registration_bonus": registration_bonus,
         "user": {
             "id": str(user.id),
             "google_id": user.google_id,

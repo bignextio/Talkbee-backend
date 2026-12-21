@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.core.localization import load_translations, translate
 from app.main import app
+from app.services import referral_service
 
 
 LANGUAGES = ["en", "ml", "kn", "hi", "ta", "te"]
@@ -118,6 +119,22 @@ def referral_environment(monkeypatch):
         get_current_user,
         lambda: user,
     )
+
+    # Program settings come from the DB; keep the scripted scalar sequence.
+    monkeypatch.setattr(
+        referral_service,
+        "get_program_settings",
+        lambda *args, **kwargs: SimpleNamespace(
+            enabled=True,
+            campaign_start_at=None,
+            campaign_end_at=None,
+            minimum_account_age_days=0,
+            max_referrals_per_user=None,
+            max_attributions_per_ip_per_day=5,
+            max_referrals_per_referrer_per_day=10,
+        ),
+    )
+    monkeypatch.setattr(referral_service, "_fraud_flags", lambda *args, **kwargs: [])
 
     client = TestClient(app)
 

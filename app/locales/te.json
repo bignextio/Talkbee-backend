@@ -307,5 +307,22 @@
     "payout.not_found": "చెల్లింపు కనుగొనబడలేదు.",
     "payout.cannot_cancel": "ఆమోదం కోసం వేచి ఉన్న చెల్లింపులను మాత్రమే రద్దు చేయవచ్చు.",
     "payout.invalid_state": "ఈ చెల్లింపును ఇకపై మార్చలేరు.",
-    "payout.webhook_invalid": "చెల్లని వెబ్‌హుక్ సంతకం."
+    "payout.webhook_invalid": "చెల్లని వెబ్‌హుక్ సంతకం.",
+    "wallet.description.promo_expired": "EmoTalker ప్రమోషనల్ కాయిన్ల గడువు ముగిసింది",
+    "marketing.invalid_config": "చెల్లని బోనస్ కాన్ఫిగరేషన్: {reason}",
+    "marketing.campaign_not_found": "బోనస్ కాన్ఫిగరేషన్ కనుగొనబడలేదు.",
+    "marketing.campaign_code_exists": "ఈ కోడ్‌తో బోనస్ ప్రచారం ఇప్పటికే ఉంది.",
+    "marketing.invalid_period": "చెల్లని వ్యవధి: date_to, date_from తర్వాత ఉండాలి మరియు వ్యవధి గరిష్టంగా 366 రోజులు.",
+    "referral.program_unavailable": "రిఫరల్ ప్రోగ్రామ్ ప్రస్తుతం కొత్త రిఫరల్‌లను స్వీకరించడం లేదు.",
+    "referral.rate_limited": "చాలా ఎక్కువ రిఫరల్ అభ్యర్థనలు. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
+    "referral.click_tracking_unavailable": "రిఫరల్ లింక్ ట్రాకింగ్ కాన్ఫిగర్ కాలేదు.",
+    "referral.worker_unauthorized": "రిఫరల్ లింక్ సేవ ప్రామాణీకరణ విఫలమైంది.",
+    "referral.share_message": "EmoTalker లో నాతో చేరండి! నా లింక్‌తో సైన్ అప్ చేసి {coins} బోనస్ నాణేలు పొందండి: {link}",
+    "notification.referral_reward_referrer": "మీ స్నేహితుడు EmoTalker లో చేరారు! మీ వాలెట్‌కు {coins} రిఫరల్ నాణేలు జోడించబడ్డాయి.",
+    "notification.referral_reward_referred": "రిఫరల్ బహుమతి: మీ వాలెట్‌కు {coins} నాణేలు జోడించబడ్డాయి.",
+    "admin_referral.not_found": "రిఫరల్ కనుగొనబడలేదు.",
+    "admin_referral.not_approvable": "అర్హత పొంది సమీక్ష కోసం వేచి ఉన్న రిఫరల్‌లను మాత్రమే ఆమోదించవచ్చు.",
+    "admin_referral.not_rejectable": "ఈ రిఫరల్ ఇప్పటికే బహుమతి పొందింది, తిరస్కరించబడింది లేదా గడువు ముగిసింది.",
+    "admin_referral.participant_inactive": "ఒక పాల్గొనేవారి ఖాతా ఇక సక్రియంగా లేదు.",
+    "admin_referral.invalid_settings": "చెల్లని రిఫరల్ సెట్టింగ్‌లు: {reason}"
 }

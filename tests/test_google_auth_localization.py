@@ -175,6 +175,11 @@ def test_google_auth_response_localization(
         }),
     )
 
+    # The registration bonus runs in its own transaction; tests in
+    # test_registration_bonus.py cover it.
+    monkeypatch.setattr(auth, "record_signup_attribution", Mock())
+    monkeypatch.setattr(auth, "process_registration_bonus", Mock(return_value=None))
+
     if scenario == "conflict":
         user_service = Mock(
             side_effect=auth.GoogleAccountConflictError(

@@ -56,7 +56,7 @@ class ReferralData(BaseModel):
     referrer_user_id: UUID
     referred_user_id: UUID
     referral_code: str
-    status: Literal["pending", "registered", "qualified", "rewarded", "rejected"]
+    status: Literal["pending", "registered", "qualified", "rewarded", "rejected", "expired"]
     created_at: datetime
     qualified_at: datetime | None
 

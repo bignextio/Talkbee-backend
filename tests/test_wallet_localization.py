@@ -233,6 +233,9 @@ def test_wallet_balance_response_unchanged(wallet_environment, language):
             "wallet_id": str(env.wallet.id),
             "user_id": str(env.user.id),
             "balance_coins": 100,
+            "promo_balance_coins": 0,
+            "purchased_balance_coins": 100,
+            "promo_expires_at": None,
         },
     }
     assert env.wallet.balance_coins == 100
@@ -264,6 +267,9 @@ def test_wallet_api_creates_missing_wallet(wallet_environment, language):
             "wallet_id": str(wallet_id),
             "user_id": str(env.user.id),
             "balance_coins": 0,
+            "promo_balance_coins": 0,
+            "purchased_balance_coins": 0,
+            "promo_expires_at": None,
         },
     }
     env.db.begin_nested.assert_called_once_with()

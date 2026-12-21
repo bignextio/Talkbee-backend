@@ -13,7 +13,7 @@ from app.models.outbox_event import OutboxEvent
 from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
 from app.services.host_earnings_service import record_interval_earning
-from app.services.wallet_service import get_wallet_for_update, record_locked_wallet_change
+from app.services.wallet_service import expire_promo_coins_locked, get_wallet_for_update, record_locked_wallet_change
 from app.services.call_termination_service import enqueue_call_cleanup
 from app.services.call_reconnect_service import expire_reconnect_grace
 from app.services.referral_service import reward_qualified_call
@@ -117,6 +117,8 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
 
         charge = calculate_call_charge(call.coins_per_minute)
         wallet = db.scalar(select(Wallet).where(Wallet.user_id == call.caller_id).with_for_update())
+        if wallet is not None:
+            expire_promo_coins_locked(db, wallet, trusted_now)
         if wallet is None or wallet.balance_coins < charge["caller_charge"]:
             call.termination_requested_at = trusted_now
             call.termination_reason = "insufficient_balance"

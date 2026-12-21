@@ -1,0 +1,19 @@
+name = "emotalker-referral-links"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+# Only the referral path. /app and other /go/* paths keep their current
+# handlers: Cloudflare picks the most specific matching route.
+routes = [
+  { pattern = "emotalker.com/go/ref/*", zone_name = "emotalker.com" },
+]
+
+[vars]
+API_BASE_URL = "https://api.emotalker.com"
+PLAY_PACKAGE = "io.bignext.emotalker"
+FALLBACK_URL = "https://emotalker.com/"
+
+# Secret, never committed:
+#   npx wrangler secret put REFERRAL_WORKER_SECRET
+# Use the same value as the API's REFERRAL_WORKER_SECRET.

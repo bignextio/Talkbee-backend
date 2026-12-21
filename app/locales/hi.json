@@ -307,5 +307,22 @@
     "payout.not_found": "पेआउट नहीं मिला।",
     "payout.cannot_cancel": "केवल स्वीकृति की प्रतीक्षा वाले पेआउट रद्द किए जा सकते हैं।",
     "payout.invalid_state": "इस पेआउट को अब बदला नहीं जा सकता।",
-    "payout.webhook_invalid": "अमान्य वेबहुक हस्ताक्षर।"
+    "payout.webhook_invalid": "अमान्य वेबहुक हस्ताक्षर।",
+    "wallet.description.promo_expired": "EmoTalker प्रमोशनल कॉइन समाप्त हो गए",
+    "marketing.invalid_config": "अमान्य बोनस कॉन्फ़िगरेशन: {reason}",
+    "marketing.campaign_not_found": "बोनस कॉन्फ़िगरेशन नहीं मिला।",
+    "marketing.campaign_code_exists": "इस कोड वाला बोनस अभियान पहले से मौजूद है।",
+    "marketing.invalid_period": "अमान्य अवधि: date_to, date_from के बाद होनी चाहिए और अवधि अधिकतम 366 दिन।",
+    "referral.program_unavailable": "रेफ़रल प्रोग्राम अभी नए रेफ़रल स्वीकार नहीं कर रहा है।",
+    "referral.rate_limited": "बहुत अधिक रेफ़रल अनुरोध। कृपया बाद में फिर से प्रयास करें।",
+    "referral.click_tracking_unavailable": "रेफ़रल लिंक ट्रैकिंग कॉन्फ़िगर नहीं है।",
+    "referral.worker_unauthorized": "रेफ़रल लिंक सेवा का प्रमाणीकरण विफल रहा।",
+    "referral.share_message": "EmoTalker पर मेरे साथ जुड़ें! मेरे लिंक से साइन अप करें और {coins} बोनस कॉइन पाएं: {link}",
+    "notification.referral_reward_referrer": "आपका दोस्त EmoTalker से जुड़ गया! आपके वॉलेट में {coins} रेफ़रल कॉइन जोड़े गए।",
+    "notification.referral_reward_referred": "रेफ़रल इनाम: आपके वॉलेट में {coins} कॉइन जोड़े गए।",
+    "admin_referral.not_found": "रेफ़रल नहीं मिला।",
+    "admin_referral.not_approvable": "केवल योग्य और समीक्षा की प्रतीक्षा वाले रेफ़रल ही स्वीकृत किए जा सकते हैं।",
+    "admin_referral.not_rejectable": "यह रेफ़रल पहले ही पुरस्कृत, अस्वीकृत या समाप्त हो चुका है।",
+    "admin_referral.participant_inactive": "किसी प्रतिभागी का खाता अब सक्रिय नहीं है।",
+    "admin_referral.invalid_settings": "अमान्य रेफ़रल सेटिंग्स: {reason}"
 }

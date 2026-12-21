@@ -28,6 +28,12 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         # Host payouts: approving sends money through Cashfree.
         "payouts.read",
         "payouts.manage",
+        # Registration bonus campaigns credit promotional coins.
+        "marketing.read",
+        "marketing.manage",
+        # Referral program settings; approving a held referral credits coins.
+        "referrals.read",
+        "referrals.manage",
     },
     AdminRole.ADMIN: {
     },
@@ -39,6 +45,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "offers.read",
         "payouts.read",
         "payouts.manage",
+        "marketing.read",
+        "referrals.read",
     },
 }
 

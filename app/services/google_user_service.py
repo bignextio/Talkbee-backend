@@ -12,9 +12,15 @@ from app.core.account_status import (
     is_account_recovery_expired,
 )
 
-from app.core.config import settings
 from app.models.user import User
 from app.services.wallet_service import get_or_create_wallet
+
+
+def _claim_window_hours(db: Session) -> int:
+    # Admin-configured; imported lazily to keep service imports acyclic.
+    from app.services.referral_service import claim_window_hours
+
+    return claim_window_hours(db)
 
 
 class GoogleAccountConflictError(Exception):
@@ -128,9 +134,7 @@ def get_or_create_google_user(
         is_deletion_requested=False,
         referral_claim_expires_at=(
             datetime.now(timezone.utc)
-            + timedelta(
-                hours=settings.REFERRAL_CLAIM_WINDOW_HOURS
-            )
+            + timedelta(hours=_claim_window_hours(db))
         ),
     )
 

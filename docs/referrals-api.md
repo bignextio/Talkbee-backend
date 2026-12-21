@@ -1,5 +1,10 @@
 # Referral management and reward contract
 
+> The program now has admin-editable settings, qualification modes, fraud review,
+> share links via `/go/ref/<code>` and the `/api/v1/referrals` app API. See
+> `docs/REFERRAL_PROGRAM.md`. The `/referrals/*` endpoints below still work unchanged;
+> the env amounts in the table below now only seed `referral_settings`.
+
 All five referral endpoints require `Authorization: Bearer <access_token>` for an
 active account. Paths below are the exact Jira paths, without an `/api/v1` prefix.
 Request and response examples are also available in `/docs`.
