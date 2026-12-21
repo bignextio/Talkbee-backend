@@ -18,8 +18,19 @@ LANGUAGES = ["en", "ml", "kn", "hi", "ta", "te"]
 ENDPOINT = "/api/v1/hosts/me/earnings"
 
 
+SUMMARY = {
+    "total_earned_coins": 100, "available_coins": 70, "pending_coins": 30,
+    "currency": "INR",
+    "total_earned_paise": 10000, "on_hold_paise": 3000, "available_paise": 7000,
+    "in_payout_paise": 0, "withdrawn_paise": 0,
+    "total_earned_inr": "100.00", "on_hold_inr": "30.00", "available_inr": "70.00",
+    "in_payout_inr": "0.00", "withdrawn_inr": "0.00",
+    "earnings_hold_days": 7, "payout_minimum_inr": "500.00",
+}
+
+
 @pytest.fixture
-def earnings_environment():
+def earnings_environment(monkeypatch):
     user = SimpleNamespace(
         id=uuid4(),
         is_active=True,
@@ -34,10 +45,14 @@ def earnings_environment():
 
     db.scalar.return_value = host
 
-    db.execute.return_value.all.return_value = [
-        ("pending", 30),
-        ("available", 70),
-    ]
+
+    summaries = []
+
+    def fake_summary(db_arg, host_id):
+        summaries.append(host_id)
+        return dict(SUMMARY)
+
+    monkeypatch.setattr("app.api.routes.host_earnings.summarize_host_earnings", fake_summary)
 
     original_overrides = app.dependency_overrides.copy()
 
@@ -50,6 +65,7 @@ def earnings_environment():
             db=db,
             user=user,
             host=host,
+            summaries=summaries,
         )
     finally:
         app.dependency_overrides.clear()
@@ -70,17 +86,10 @@ def test_host_earnings_success_all_languages(
 
     assert response.status_code == 200
 
-    assert response.json() == {
-        "success": True,
-        "data": {
-            "total_earned_coins": 100,
-            "available_coins": 70,
-            "pending_coins": 30,
-        },
-    }
+    assert response.json() == {"success": True, "data": SUMMARY}
 
     env.db.scalar.assert_called_once()
-    env.db.execute.assert_called_once()
+    assert env.summaries == [env.host.id]
 
     env.db.add.assert_not_called()
     env.db.flush.assert_not_called()

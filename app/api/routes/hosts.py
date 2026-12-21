@@ -41,7 +41,7 @@ router = APIRouter(
     response_model=HostResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create My Host Profile",
-    description="Creates one host profile for the authenticated user. New profiles begin offline; set host presence separately before receiving calls. Optional audio and video coin rates are per minute.",
+    description="Creates one host profile for the authenticated user. New profiles begin offline; set host presence separately before receiving calls. Call prices are global (GET /api/v1/pricing); rate fields are ignored.",
     responses={
         201: {"description": "Host profile created."},
         401: {"description": "Authentication required."},
@@ -72,8 +72,6 @@ def create_host(
         profile_picture=host_data.profile_picture,
         audio_enabled=host_data.audio_enabled,
         video_enabled=host_data.video_enabled,
-        audio_coins_per_minute=host_data.audio_coins_per_minute,
-        video_coins_per_minute=host_data.video_coins_per_minute,
         is_active=False,
     )
 
@@ -101,7 +99,7 @@ def create_host(
     "/me",
     response_model=HostResponse,
     summary="Get My Host Profile",
-    description="Returns the host profile owned by the authenticated user, including media settings, configured per-minute rates, and database-managed active status.",
+    description="Returns the host profile owned by the authenticated user, including media settings, the global per-minute rates, and database-managed active status.",
     responses={
         200: {"description": "Host profile returned."},
         401: {"description": "Authentication required."},
@@ -136,7 +134,7 @@ def get_my_host(
     "/me",
     response_model=HostResponse,
     summary="Update My Host Profile",
-    description="Updates only supplied profile, media, and rate fields for the authenticated host. An active host must retain at least one enabled media type; rate fields, when supplied, must be positive.",
+    description="Updates only supplied profile and media fields for the authenticated host. An active host must retain at least one enabled media type. Rate fields are ignored: call prices are global.",
     responses={
         200: {"description": "Host profile updated."},
         401: {"description": "Authentication required."},
@@ -162,6 +160,9 @@ def update_my_host(
         )
 
     updates = host_data.model_dump(exclude_unset=True)
+    # Prices are global now; older apps may still send these.
+    updates.pop("audio_coins_per_minute", None)
+    updates.pop("video_coins_per_minute", None)
 
     # Audio/video settings cannot be null.
     for field in ("audio_enabled", "video_enabled"):

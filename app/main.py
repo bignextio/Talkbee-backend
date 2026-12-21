@@ -52,8 +52,13 @@ from app.api.routes.account_deletion_web import (
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.kyc_verification import router as kyc_verification_router
 from app.api.routes.turn import router as turn_router
+from app.api.routes.pricing import router as pricing_router
+from app.api.routes.host_payouts import router as host_payouts_router
+from app.api.routes.admin_payouts import router as admin_payouts_router
+from app.api.routes.payout_webhooks import router as payout_webhooks_router
 from app.services.cashfree_client import close_cashfree_client
 from app.services.cloudflare_turn_service import close_turn_service
+from app.services.cashfree_payout_client import close_cashfree_payout_client
 from app.api.routes.livekit_webhooks import router as livekit_webhooks_router
 from app.core.redis import RedisConnectionManager
 from app.services.livekit_service import LiveKitService
@@ -114,7 +119,10 @@ async def lifespan(application: FastAPI):
                 try:
                     await close_cashfree_client()
                 finally:
-                    await close_turn_service()
+                    try:
+                        await close_turn_service()
+                    finally:
+                        await close_cashfree_payout_client()
 
 
 app = FastAPI(
@@ -124,7 +132,7 @@ app = FastAPI(
         "support tickets, audio/video call management, and LiveKit participant tokens. "
         "Protected routes use the documented Bearer access token unless stated otherwise. "
         "Host WebSocket connection details are in `docs/websocket-api.md`. Wallet funding, "
-        "Coin wallet balance/history, coin package browsing, pending purchase initiation, and host earnings summary endpoints are available. Payment processing and payouts are not implemented."
+        "Coin wallet balance/history, coin package browsing, purchases, rupee host earnings and host payouts (Cashfree Payouts) are available."
     ),
     version="1.0.0",
     openapi_tags=[
@@ -145,7 +153,11 @@ app = FastAPI(
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
         {"name": "Admin KYC", "description": "Host identity documents kept from DigiLocker PAN verification. Requires kyc_documents.read; every download is audited."},
-        {"name": "Host Earnings", "description": "Read coin-denominated earnings for the authenticated host profile."},
+        {"name": "Pricing", "description": "Global per-minute call prices in coins and rupees; hosts also see their share."},
+        {"name": "Host Payouts", "description": "Hosts with verified PAN and UPI withdraw rupee earnings (minimum Rs 500 by default) and track payout status."},
+        {"name": "Admin Payouts", "description": "Review host payouts: approve (sends money via Cashfree Payouts), reject, or refresh transfer status. Requires payouts.read / payouts.manage."},
+        {"name": "Payout Webhooks", "description": "Signed Cashfree Payouts transfer events. Not for app clients."},
+        {"name": "Host Earnings", "description": "Read the authenticated host's earnings in rupees (with legacy coin fields), including the hold period."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
         {"name": "Reports","description": "User and host report submissions and personal report history."},
@@ -307,6 +319,10 @@ app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
 app.include_router(kyc_verification_router)
 app.include_router(turn_router)
+app.include_router(pricing_router)
+app.include_router(host_payouts_router)
+app.include_router(admin_payouts_router)
+app.include_router(payout_webhooks_router)
 
 
 # OAuth2 Redirect

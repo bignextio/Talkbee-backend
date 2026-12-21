@@ -20,7 +20,7 @@ from app.main import app
 from app.models import Host, User
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.admin_user import AdminUser
-from app.models.kyc_verification import PanDocument, PanVerification
+from app.models.kyc_verification import PanDocument, PanVerification, UpiVerification
 from app.services import kyc_verification_service as kyc
 from app.services.account_deletion_service import finalize_expired_accounts
 
@@ -156,3 +156,45 @@ def test_finalized_account_deletion_removes_the_pdf(env):
     assert env["db"].scalar(select(PanDocument).where(PanDocument.user_id == host.id)) is None
     # The verification result itself is kept, as before.
     assert env["db"].scalar(select(PanVerification).where(PanVerification.user_id == host.id)) is not None
+
+
+def summary_url(env) -> str:
+    return f"/api/v1/admin/kyc/users/{env['host'].id}"
+
+
+def test_summary_for_user_without_kyc_is_not_started(env):
+    response = env["api"].get(summary_url(env))
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["kyc_status"] == "NOT_STARTED"
+    assert data["pan"] is None and data["upi"] is None
+    assert data["has_pan_document"] is False
+
+
+def test_summary_shows_provider_names_and_pdf_and_is_audited(env):
+    record = verified_pan_with_pdf(env)
+    record.registered_name = "JOHN SNOW"
+    env["db"].add(UpiVerification(
+        user_id=env["host"].id, verification_id=kyc.new_verification_id("upi"), merchant_user_id=str(env["host"].id),
+        vpa="john@okaxis", customer_name="John Snow", name_at_bank="JOHN SNOW", verification_status="VALID",
+        verified_at=datetime.now(timezone.utc), environment="sandbox", consent_given=True,
+        consent_timestamp=datetime.now(timezone.utc), consent_purpose=settings.CASHFREE_UPI_CONSENT_PURPOSE,
+    ))
+    env["db"].commit()
+
+    response = env["api"].get(summary_url(env))
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["pan"]["masked_pan"] == "XXXXXX234F"
+    assert data["pan"]["registered_name"] == "JOHN SNOW"
+    assert data["upi"]["vpa"] == "john@okaxis"
+    assert data["upi"]["name_at_bank"] == "JOHN SNOW"
+    assert data["has_pan_document"] is True
+    audit = env["db"].scalar(select(AdminAuditLog).where(AdminAuditLog.action == "kyc.summary.read"))
+    assert audit.admin_id == env["admins"]["super_admin"].id
+    assert audit.target_id == str(env["host"].id)
+
+
+def test_other_admin_roles_cannot_read_summary(env):
+    env["as_admin"]("support")
+    assert env["api"].get(summary_url(env)).status_code == 403

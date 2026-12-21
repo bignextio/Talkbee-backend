@@ -1,5 +1,6 @@
 """Authenticated wallet and earnings responses."""
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_serializer
 from decimal import Decimal
@@ -35,12 +36,37 @@ class WalletTransactionResponse(BaseModel):
     data: WalletTransactionPage
 
 class HostEarningsData(BaseModel):
-    total_earned_coins: int
-    available_coins: int
-    pending_coins: int
+    total_earned_coins: int = Field(description="Legacy: host share in coins, all time.")
+    available_coins: int = Field(description="Legacy: withdrawable balance expressed in coins.")
+    pending_coins: int = Field(description="Legacy: coins still in the hold period.")
+    currency: Literal["INR"] = "INR"
+    total_earned_paise: int = Field(description="All-time host earnings in paise (1/100 rupee).")
+    on_hold_paise: int = Field(description="Earnings still inside the hold period.")
+    available_paise: int = Field(description="Withdrawable now: matured earnings minus open and paid payouts.")
+    in_payout_paise: int = Field(description="Held by payouts awaiting approval or being transferred.")
+    withdrawn_paise: int = Field(description="Paid out to the host.")
+    total_earned_inr: Decimal
+    on_hold_inr: Decimal
+    available_inr: Decimal
+    in_payout_inr: Decimal
+    withdrawn_inr: Decimal
+    earnings_hold_days: int = Field(description="Days after a call before its earnings can be withdrawn.")
+    payout_minimum_inr: Decimal = Field(description="Smallest payout a host can request.")
+
+
+_EARNINGS_EXAMPLE = {
+    "total_earned_coins": 1500, "available_coins": 600, "pending_coins": 300,
+    "currency": "INR",
+    "total_earned_paise": 150000, "on_hold_paise": 30000, "available_paise": 60000,
+    "in_payout_paise": 0, "withdrawn_paise": 60000,
+    "total_earned_inr": "1500.00", "on_hold_inr": "300.00", "available_inr": "600.00",
+    "in_payout_inr": "0.00", "withdrawn_inr": "600.00",
+    "earnings_hold_days": 7, "payout_minimum_inr": "500.00",
+}
+
 
 class HostEarningsResponse(BaseModel):
-    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {"total_earned_coins": 1500, "available_coins": 1200, "pending_coins": 300}}]})
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": _EARNINGS_EXAMPLE}]})
     success: bool = True
     data: HostEarningsData
 

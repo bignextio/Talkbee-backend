@@ -1,5 +1,6 @@
 """Integer coin billing calculations and atomic per-call interval posting."""
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 import uuid
 
 from fastapi import HTTPException
@@ -16,14 +17,18 @@ from app.services.wallet_service import get_wallet_for_update, record_locked_wal
 from app.services.call_termination_service import enqueue_call_cleanup
 from app.services.call_reconnect_service import expire_reconnect_grace
 from app.services.referral_service import reward_qualified_call
+from app.services.pricing_service import host_share, paise_to_rupees
 
 
 def calculate_call_charge(coins_per_minute: int) -> dict[str, int]:
     if isinstance(coins_per_minute, bool) or not isinstance(coins_per_minute, int) or coins_per_minute <= 0:
         raise ValueError("coins_per_minute must be positive")
-    host_earnings = coins_per_minute // 2
-    platform_revenue = coins_per_minute - host_earnings
-    return {"caller_charge": coins_per_minute, "host_earnings": host_earnings, "platform_revenue": platform_revenue}
+    split = host_share(coins_per_minute)
+    return {
+        "caller_charge": coins_per_minute,
+        "host_earnings": split["host_coins"],
+        "platform_revenue": split["platform_coins"],
+    }
 
 
 def scheduled_interval_at(connected_at: datetime, interval: int) -> datetime:
@@ -126,10 +131,15 @@ def process_next_billing_interval(db: Session, call_id: uuid.UUID, now: datetime
             db, wallet, charge["caller_charge"], "debit", idempotency_key,
             call_id=call.id, description=f"TalkBee {call.call_type} call",
         )
-        record_interval_earning(db, call.host_id, call.id, interval, charge["host_earnings"])
+        host_paise = host_share(call.coins_per_minute)["host_paise"]
+        record_interval_earning(
+            db, call.host_id, call.id, interval, charge["host_earnings"],
+            amount_paise=host_paise, earned_at=trusted_now,
+        )
         call.coins_charged += charge["caller_charge"]
         call.host_earnings_coins += charge["host_earnings"]
         call.platform_revenue_coins += charge["platform_revenue"]
+        call.host_earnings = Decimal(call.host_earnings or 0) + paise_to_rupees(host_paise)
         call.last_billed_at = scheduled_at
         db.commit()
         return "billed"

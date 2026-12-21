@@ -26,8 +26,8 @@ router = APIRouter(
     description=(
         "Returns coin totals from the earnings ledger for the "
         "host profile owned by the authenticated account. "
-        "Pending and available amounts are reported separately; "
-        "there is no payout conversion or withdrawal in this API."
+        "Amounts are in rupees (paise and INR), with legacy coin fields. "
+        "Earnings become available after the hold period; request withdrawals through /api/v1/hosts/me/payouts."
     ),
     responses={
         200: {"description": "Host earnings summary returned."},
