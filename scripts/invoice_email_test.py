@@ -6,10 +6,14 @@ Builds the same email the worker sends (stored PDF attached, inline logo) and
 sends it through the same code, with "[Test]" in the subject, to --to only.
 The customer's delivery record is not touched. On failure it prints Resend's
 status code, error name and message, which the worker stores only as a code.
+
+--fresh renders a new PDF instead of reading the stored one (it isn't saved
+anywhere), so the email can be tested even while the stored file is missing.
 """
 
 import argparse
 import sys
+from hashlib import sha256
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -21,7 +25,7 @@ from app.services.email_service import EmailAttachment, EmailService
 from app.services.wallet_invoice_email_service import render_payment_email
 from app.services.wallet_invoice_presentation_service import build_invoice_presentation
 from app.services.wallet_invoice_storage_factory import configured_invoice_storage
-from app.services.wallet_invoice_storage_service import ArchiveMetadata
+from app.services.wallet_invoice_storage_service import ArchiveMetadata, StorageNotFound
 
 
 def _spy_on_resend(captured: dict) -> None:
@@ -44,6 +48,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--number", required=True, help="Invoice number, e.g. EMT/26-27/0004.")
     parser.add_argument("--to", required=True, help="Your own address. The customer gets nothing.")
+    parser.add_argument("--fresh", action="store_true",
+                        help="Attach a newly rendered PDF instead of the stored one (nothing is saved).")
     args = parser.parse_args(argv)
 
     with SessionLocal() as db:
@@ -52,13 +58,25 @@ def main(argv=None) -> int:
             print(f"No invoice {args.number}.")
             return 1
         document = db.scalar(select(WalletInvoiceDocument).where(WalletInvoiceDocument.invoice_id == invoice.id))
-        if document is None or document.status != "ready":
+        presentation = build_invoice_presentation(invoice)
+        if args.fresh:
+            from app.services.wallet_invoice_render_supervisor import render_invoice_pdf
+
+            pdf = render_invoice_pdf(presentation).content
+            checksum = sha256(pdf).hexdigest()
+        elif document is None or document.status != "ready":
             print(f"The PDF of {args.number} isn't stored yet ({document.status if document else 'no document'}).")
             return 1
-        pdf = configured_invoice_storage().read_verified(ArchiveMetadata(
-            document.object_key, document.sha256, document.size_bytes, document.mime_type))
-        presentation = build_invoice_presentation(invoice)
-    email = render_payment_email(presentation, archived_pdf=pdf, archived_sha256=document.sha256)
+        else:
+            try:
+                pdf = configured_invoice_storage().read_verified(ArchiveMetadata(
+                    document.object_key, document.sha256, document.size_bytes, document.mime_type))
+            except StorageNotFound:
+                print(f"The stored PDF of {args.number} is missing from storage. "
+                      "Run scripts.repair_invoice_pdfs, or add --fresh to test the email now.")
+                return 1
+            checksum = document.sha256
+    email = render_payment_email(presentation, archived_pdf=pdf, archived_sha256=checksum)
     print(f"Built the email: PDF {len(pdf)} bytes, logo {len(email.logo_png)} bytes, provider {settings.EMAIL_PROVIDER}.")
 
     captured: dict = {}

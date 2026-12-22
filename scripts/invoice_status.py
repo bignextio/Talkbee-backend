@@ -15,6 +15,7 @@ recorded in the email reconciliation audit table.
 """
 
 import argparse
+import os
 from uuid import UUID
 
 from sqlalchemy import select
@@ -43,7 +44,16 @@ def _storage():
     from app.services.wallet_invoice_storage_factory import configured_invoice_storage
 
     configured_invoice_storage()
-    return f"{settings.WALLET_INVOICE_STORAGE_PROVIDER} at {settings.WALLET_INVOICE_STORAGE_ROOT}"
+    where = f"{settings.WALLET_INVOICE_STORAGE_PROVIDER} at {settings.WALLET_INVOICE_STORAGE_ROOT}"
+    if settings.WALLET_INVOICE_STORAGE_PROVIDER == "local" and not separate_volume(settings.WALLET_INVOICE_STORAGE_ROOT):
+        raise RuntimeError(f"{where} is inside the container, not on a persistent volume: "
+                           "every stored PDF is lost on the next deploy")
+    return where
+
+
+def separate_volume(root) -> bool:
+    """A mounted volume sits on a different device than the container's own filesystem."""
+    return os.stat(root).st_dev != os.stat("/").st_dev
 
 
 def _email():
@@ -91,10 +101,18 @@ def latest(limit: int) -> None:
             .order_by(CoinPurchase.paid_at.desc())
             .limit(limit)
         ).all()
+    try:
+        from app.services.wallet_invoice_storage_factory import configured_invoice_storage
+
+        storage = configured_invoice_storage()
+    except Exception:  # noqa: BLE001 - already reported by the storage check
+        storage = None
     print(f"Latest {len(rows)} paid purchase(s):")
     print(f"  {'paid at (UTC)':<17} {'amount':>9}  {'invoice':<15} {'number':<15} {'pdf':<20} email")
     for purchase, invoice, document, delivery in rows:
         pdf = "-" if document is None else document.status + (f"({document.failure_code})" if document.failure_code else "")
+        if document is not None and document.status == "ready" and storage is not None and file_lost(storage, document):
+            pdf = "ready, FILE MISSING"
         if delivery is None:
             mail = "-"
         else:
@@ -112,8 +130,22 @@ Reading it:
   review_required   not issued automatically (Rs 50,000+ or invalid email)
   pdf pending       render stage hasn't run: WALLET_INVOICE_RENDER_ENABLED, worker logs
   pdf failed(...)   render or storage error, retried every minute
+  FILE MISSING      the stored PDF is gone (no persistent volume?) -> scripts.repair_invoice_pdfs
   email -           PDF not stored yet, so no email queued
   delivery_unknown  sending was attempted; check the email provider, or --retry-unsent""")
+
+
+def file_lost(storage, document) -> bool:
+    from app.services.wallet_invoice_storage_service import ArchiveMetadata
+    from scripts.repair_invoice_pdfs import LOST
+
+    try:
+        storage.read_verified(ArchiveMetadata(document.object_key, document.sha256, document.size_bytes))
+    except LOST:
+        return True
+    except Exception:  # noqa: BLE001 - storage itself is down; the check above says so
+        return False
+    return False
 
 
 def retry_unsent() -> None:
