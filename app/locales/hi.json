@@ -324,5 +324,9 @@
     "admin_referral.not_approvable": "केवल योग्य और समीक्षा की प्रतीक्षा वाले रेफ़रल ही स्वीकृत किए जा सकते हैं।",
     "admin_referral.not_rejectable": "यह रेफ़रल पहले ही पुरस्कृत, अस्वीकृत या समाप्त हो चुका है।",
     "admin_referral.participant_inactive": "किसी प्रतिभागी का खाता अब सक्रिय नहीं है।",
-    "admin_referral.invalid_settings": "अमान्य रेफ़रल सेटिंग्स: {reason}"
+    "admin_referral.invalid_settings": "अमान्य रेफ़रल सेटिंग्स: {reason}",
+    "invoice.pdf_not_ready": "इनवॉइस PDF अभी बन रहा है। कृपया बाद में फिर से कोशिश करें।",
+    "invoice.pdf_missing": "इनवॉइस PDF स्टोरेज में नहीं मिला।",
+    "invoice.storage_unavailable": "इनवॉइस अभी उपलब्ध नहीं हैं। कृपया बाद में फिर से कोशिश करें।",
+    "invoice.download_disabled": "इस सर्वर पर इनवॉइस डाउनलोड बंद है।"
 }

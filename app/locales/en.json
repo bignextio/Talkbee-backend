@@ -324,5 +324,9 @@
     "admin_referral.not_approvable": "Only referrals that qualified and are awaiting review can be approved.",
     "admin_referral.not_rejectable": "This referral was already rewarded, rejected or expired.",
     "admin_referral.participant_inactive": "A participant's account is no longer active.",
-    "admin_referral.invalid_settings": "Invalid referral settings: {reason}"
+    "admin_referral.invalid_settings": "Invalid referral settings: {reason}",
+    "invoice.pdf_not_ready": "The invoice PDF is still being generated. Please try again later.",
+    "invoice.pdf_missing": "The invoice PDF is missing from storage.",
+    "invoice.storage_unavailable": "Invoices are temporarily unavailable. Please try again later.",
+    "invoice.download_disabled": "Invoice download is turned off on this server."
 }

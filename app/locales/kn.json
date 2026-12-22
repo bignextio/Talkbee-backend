@@ -324,5 +324,9 @@
     "admin_referral.not_approvable": "ಅರ್ಹವಾಗಿ ಪರಿಶೀಲನೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ರೆಫರಲ್‌ಗಳನ್ನು ಮಾತ್ರ ಅನುಮೋದಿಸಬಹುದು.",
     "admin_referral.not_rejectable": "ಈ ರೆಫರಲ್ ಈಗಾಗಲೇ ಬಹುಮಾನಿತ, ತಿರಸ್ಕೃತ ಅಥವಾ ಅವಧಿ ಮುಗಿದಿದೆ.",
     "admin_referral.participant_inactive": "ಒಬ್ಬ ಭಾಗವಹಿಸುವವರ ಖಾತೆ ಈಗ ಸಕ್ರಿಯವಾಗಿಲ್ಲ.",
-    "admin_referral.invalid_settings": "ಅಮಾನ್ಯ ರೆಫರಲ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು: {reason}"
+    "admin_referral.invalid_settings": "ಅಮಾನ್ಯ ರೆಫರಲ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು: {reason}",
+    "invoice.pdf_not_ready": "ಇನ್‌ವಾಯ್ಸ್ PDF ಇನ್ನೂ ತಯಾರಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "invoice.pdf_missing": "ಇನ್‌ವಾಯ್ಸ್ PDF ಸಂಗ್ರಹಣೆಯಲ್ಲಿ ಇಲ್ಲ.",
+    "invoice.storage_unavailable": "ಇನ್‌ವಾಯ್ಸ್‌ಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "invoice.download_disabled": "ಈ ಸರ್ವರ್‌ನಲ್ಲಿ ಇನ್‌ವಾಯ್ಸ್ ಡೌನ್‌ಲೋಡ್ ಆಫ್ ಆಗಿದೆ."
 }

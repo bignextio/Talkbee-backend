@@ -324,5 +324,9 @@
     "admin_referral.not_approvable": "യോഗ്യത നേടി അവലോകനത്തിനായി കാത്തിരിക്കുന്ന റഫറലുകൾ മാത്രമേ അംഗീകരിക്കാനാകൂ.",
     "admin_referral.not_rejectable": "ഈ റഫറൽ ഇതിനകം സമ്മാനിക്കുകയോ നിരസിക്കുകയോ കാലഹരണപ്പെടുകയോ ചെയ്തു.",
     "admin_referral.participant_inactive": "ഒരു പങ്കാളിയുടെ അക്കൗണ്ട് ഇപ്പോൾ സജീവമല്ല.",
-    "admin_referral.invalid_settings": "അസാധുവായ റഫറൽ ക്രമീകരണങ്ങൾ: {reason}"
+    "admin_referral.invalid_settings": "അസാധുവായ റഫറൽ ക്രമീകരണങ്ങൾ: {reason}",
+    "invoice.pdf_not_ready": "ഇൻവോയ്സ് PDF ഇപ്പോഴും തയ്യാറാക്കുകയാണ്. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
+    "invoice.pdf_missing": "ഇൻവോയ്സ് PDF സ്റ്റോറേജിൽ കാണുന്നില്ല.",
+    "invoice.storage_unavailable": "ഇൻവോയ്സുകൾ ഇപ്പോൾ ലഭ്യമല്ല. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
+    "invoice.download_disabled": "ഈ സെർവറിൽ ഇൻവോയ്സ് ഡൗൺലോഡ് ഓഫാണ്."
 }
