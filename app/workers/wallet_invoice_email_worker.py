@@ -23,6 +23,8 @@ LEASE_SECONDS = 300
 MAX_BATCH = 8
 # Waits before retrying an email that failed before reaching the provider.
 RETRY_DELAYS_SECONDS = (60, 300, 900, 3600)
+# The connection was never set up, so the request cannot have reached Resend.
+UNSENT_NETWORK_CODES = frozenset({"resend_network_connecttimeout", "resend_network_sslerror"})
 
 
 def claim_batch(limit: int = 1):
@@ -95,8 +97,8 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
             delivery.lease_expires_at = None
             delivery.next_retry_at = None
             return "accepted"
-    except EmailPermanentDeliveryError:
-        _fail(delivery_id, lease_token, "email_permanent_failure")
+    except EmailPermanentDeliveryError as exc:
+        _fail(delivery_id, lease_token, getattr(exc, "detail", None) or "email_permanent_failure")
         return "failed"
     except EmailPresentationError:
         _fail(delivery_id, lease_token, "email_presentation_invalid")
@@ -112,14 +114,19 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
         if not submitting:
             _retry_later(delivery_id, lease_token, _code(exc))
             return "retry_scheduled"
+        code = _code(exc)
+        if code in UNSENT_NETWORK_CODES:
+            _retry_later(delivery_id, lease_token, code)
+            return "retry_scheduled"
         # Network/timeout outcomes are never blindly retried: reconciliation
         # must establish whether the provider accepted the idempotency key.
-        _unknown(delivery_id, lease_token, type(exc).__name__.lower()[:64])
+        _unknown(delivery_id, lease_token, code)
         return "delivery_unknown"
 
 
 def _code(exc: BaseException) -> str:
-    return type(exc).__name__.lower()[:64]
+    """The provider's safe detail code if it gave one, else the exception name."""
+    return (getattr(exc, "detail", None) or type(exc).__name__.lower())[:64]
 
 
 def _retry_later(delivery_id, token, code):
