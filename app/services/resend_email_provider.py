@@ -184,6 +184,16 @@ def _record_provider_cooldown(
         )
 
 
+class ResendTransportError(RuntimeError):
+    """The request did not complete. ``cause`` is the requests exception name."""
+
+    def __init__(self, message: str, cause: str, text: str = ""):
+        super().__init__(message)
+        self.cause = cause
+        # For operators running scripts.invoice_email_test; never stored.
+        self.text = text[:300]
+
+
 class SecureResendHTTPClient(resend.RequestsClient):
     """Restricted HTTP transport for Resend email delivery."""
 
@@ -235,9 +245,9 @@ class SecureResendHTTPClient(resend.RequestsClient):
                     response.headers,
                 )
 
-        except requests.RequestException:
-            raise RuntimeError(
-                "Resend HTTP request failed."
+        except requests.RequestException as exc:
+            raise ResendTransportError(
+                "Resend HTTP request failed.", type(exc).__name__, str(exc),
             ) from None
 
 
@@ -376,6 +386,16 @@ class ResendEmailProvider:
                 status_code = str(exc.code)
                 error_type = exc.error_type
 
+                if error_type == "HttpClientError":
+                    # The SDK reports any transport failure as a 500 and keeps
+                    # the original exception as the context.
+                    transport = exc.__context__
+                    cause = (transport.cause if isinstance(transport, ResendTransportError)
+                             else type(transport).__name__ if transport else "unknown")
+                    raise EmailDeliveryError(
+                        "Resend HTTP request failed.", detail=f"resend_network_{cause}",
+                    ) from None
+
                 if status_code in ("401", "403"):
                     raise EmailConfigurationError(
                         "Resend authentication or permission failed."
@@ -446,12 +466,19 @@ class ResendEmailProvider:
                     ) from None
 
                 raise EmailDeliveryError(
-                    "Resend email delivery failed."
+                    "Resend email delivery failed.",
+                    detail=f"resend_{status_code}_{error_type or 'error'}",
                 ) from None
 
-            except Exception:
+            except ResendTransportError as exc:
                 raise EmailDeliveryError(
-                    "Unexpected Resend delivery failure."
+                    "Resend HTTP request failed.", detail=f"resend_network_{exc.cause}",
+                ) from None
+
+            except Exception as exc:
+                raise EmailDeliveryError(
+                    "Unexpected Resend delivery failure.",
+                    detail=f"resend_unexpected_{type(exc).__name__}",
                 ) from None
 
             finally:

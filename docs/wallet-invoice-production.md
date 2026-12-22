@@ -74,6 +74,17 @@ after 1, 5, 15 and then 60 minutes. A failure during sending is marked
 `delivery_unknown` and not retried automatically, so a customer never gets the
 same invoice twice; check the provider's dashboard before re-queuing it.
 
+The failure code names Resend's answer, for example `resend_422_invalid_attachment`,
+`resend_network_connectionerror` or `resend_500_application_error`. To see the
+full message, send one invoice's email to yourself:
+
+```bash
+python -m scripts.invoice_email_test --number EMT/26-27/0004 --to you@example.com
+```
+
+Once the Resend log confirms a stuck email was never sent, re-queue it with
+`python -m scripts.invoice_status --requeue <delivery id>`.
+
 ## Purchases made before invoicing was on
 
 ```bash

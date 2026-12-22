@@ -1,5 +1,6 @@
 """Secure SMTP and Resend email delivery service."""
 
+import re
 import smtplib
 import ssl
 import base64
@@ -43,7 +44,23 @@ class EmailValidationError(EmailServiceError):
 
 
 class EmailDeliveryError(EmailServiceError):
-    """Email provider could not accept the email."""
+    """Email provider could not accept the email.
+
+    ``detail`` is a short safe code naming the provider's answer, for example
+    ``resend_422_invalid_attachment``. It never contains message text.
+    """
+
+    def __init__(self, *args, detail: str | None = None):
+        super().__init__(*args)
+        self.detail = safe_detail(detail)
+
+
+def safe_detail(text: str | None) -> str | None:
+    """Lower-case [a-z0-9_-] only, at most 64 characters, or None."""
+    if not text:
+        return None
+    cleaned = re.sub(r"[^a-z0-9_-]+", "_", str(text).lower()).strip("_")[:64]
+    return cleaned or None
 
 
 class EmailProviderCooldownError(EmailDeliveryError):

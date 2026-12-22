@@ -3,6 +3,7 @@
     python -m scripts.invoice_status                 # setup checks + latest 10 purchases
     python -m scripts.invoice_status --limit 30
     python -m scripts.invoice_status --retry-unsent  # re-queue emails stuck before sending
+    python -m scripts.invoice_status --requeue <delivery id> [...]  # after checking Resend
 
 Sends nothing and prints no customer names or email addresses. Run it inside the
 backend container so it sees the same settings as the workers.
@@ -14,6 +15,7 @@ recorded in the email reconciliation audit table.
 """
 
 import argparse
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -25,6 +27,7 @@ from app.models import CoinPurchase, WalletInvoice, WalletInvoiceDocument, Walle
 UNSENT_CODES = frozenset({
     "emaildisablederror", "emailconfigurationerror", "storageunavailable", "storagenotfound",
     "invalidobjectkey", "storageintegrityerror", "invalidinvoicepresentation",
+    "resend_network_connecttimeout", "resend_network_sslerror",
 })
 
 
@@ -96,6 +99,8 @@ def latest(limit: int) -> None:
             mail = "-"
         else:
             mail = delivery.status + (f"({delivery.failure_code})" if delivery.failure_code else "")
+            if delivery.status in ("delivery_unknown", "failed"):
+                mail += f" id {delivery.id}"
             if delivery.status == "retry_scheduled":
                 mail += f" next {delivery.next_retry_at:%H:%M}"
         print(f"  {purchase.paid_at:%Y-%m-%d %H:%M} {purchase.amount:>9}  "
@@ -132,13 +137,45 @@ def retry_unsent() -> None:
     print(f"Re-queued {retried} of {len(stuck)} stuck email(s).")
 
 
+def requeue(ids) -> None:
+    """Send again after the operator checked Resend's log shows no such email."""
+    from app.services.wallet_invoice_email_reconciliation_service import reconcile_email_delivery
+
+    with SessionLocal() as db, db.begin():
+        rows = {row.id: row for row in db.scalars(select(WalletInvoiceEmailDelivery).where(
+            WalletInvoiceEmailDelivery.id.in_(ids)).with_for_update())}
+        for delivery_id in ids:
+            row = rows.get(delivery_id)
+            if row is not None and row.status == "failed":
+                row.status, row.failure_code = "pending", None
+                print(f"  re-queued failed {delivery_id}")
+    for delivery_id in ids:
+        row = rows.get(delivery_id)
+        if row is None:
+            print(f"  no delivery {delivery_id}")
+        elif row.status == "delivery_unknown":
+            reconcile_email_delivery(
+                invoice_id=row.invoice_id, delivery_id=delivery_id, operator_identity="scripts.invoice_status",
+                outcome="confirmed_non_submission", reason="Operator checked the Resend log: not sent",
+                evidence=f"failure_code={row.failure_code}",
+            )
+            print(f"  re-queued unknown {delivery_id}")
+        elif row.status not in ("failed", "pending"):
+            print(f"  left {delivery_id}: {row.status}")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--retry-unsent", action="store_true")
+    parser.add_argument("--requeue", nargs="+", type=UUID, metavar="DELIVERY_ID",
+                        help="Send these again. Only after Resend's log shows they were not sent.")
     args = parser.parse_args(argv)
     setup()
     print()
+    if args.requeue:
+        requeue(args.requeue)
+        print()
     if args.retry_unsent:
         retry_unsent()
         print()
