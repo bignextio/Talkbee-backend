@@ -25,6 +25,8 @@ from app.core.database import Base
 class CoinPurchase(Base):
     __tablename__ = "coin_purchases"
     __table_args__ = (
+        # Composite target prevents a purchase and its invoice having different owners.
+        UniqueConstraint("id", "user_id", name="uq_coin_purchases_id_user"),
         UniqueConstraint(
             "purchase_reference",
             name="uq_coin_purchases_purchase_reference",

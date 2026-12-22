@@ -35,6 +35,7 @@ from app.models.promotional_offer import (
 )
 from app.models.wallet_transaction import WalletTransaction
 from app.services import razorpay_service
+from tests.payment_fakes import mock_checkout, payment_for
 from app.services.offer_behavior_service import build_user_profile
 from app.services.personalized_offer_service import DEFAULT_RULES, PersonalizedOfferService
 from app.services.wallet_service import get_or_create_wallet, record_locked_wallet_change
@@ -66,13 +67,15 @@ def razorpay(monkeypatch):
     monkeypatch.setattr(app_settings, "RAZORPAY_KEY_SECRET", SECRET)
     monkeypatch.setattr(app_settings, "RAZORPAY_WEBHOOK_SECRET", "whsec_test")
     orders = []
+    payments = mock_checkout(monkeypatch)
 
     def create_order(*, amount, currency, receipt, notes=None):
         orders.append({"amount": amount, "notes": notes})
-        return razorpay_service.RazorpayOrder(
-            order_id=f"order_{uuid4().hex[:14]}", amount_paise=razorpay_service.to_minor_units(amount),
-            currency=currency,
-        )
+        suffix = uuid4().hex[:14]
+        order_id, payment_id = f"order_{suffix}", f"pay_{suffix}"
+        paise = razorpay_service.to_minor_units(amount)
+        payments[payment_id] = payment_for(order_id, payment_id, paise, currency)
+        return razorpay_service.RazorpayOrder(order_id, paise, currency)
 
     monkeypatch.setattr(razorpay_service, "create_order", create_order)
     return orders
@@ -205,7 +208,7 @@ def sign(order_id, payment_id):
 
 
 def verify(w, user, purchase):
-    payment_id = f"pay_{uuid4().hex[:14]}"
+    payment_id = purchase["razorpay_order_id"].replace("order_", "pay_", 1)
     return w.client.post("/api/v1/wallet/purchase/verify", headers=w.headers(user), json={
         "purchase_id": purchase["purchase_id"], "razorpay_order_id": purchase["razorpay_order_id"],
         "razorpay_payment_id": payment_id,
@@ -459,6 +462,7 @@ def test_discounted_offer_charges_the_snapshot_price(world, razorpay):
     purchase = w.db.get(CoinPurchase, data["purchase_id"])
     assert purchase.amount == offer.discounted_price and purchase.original_amount == offer.original_price
     assert purchase.total_coins == offer.total_coins
+    assert verify(w, user, data).status_code == 200
 
 
 def test_initiate_endpoint_accepts_offer_id_but_validates_package(world, razorpay):
@@ -498,6 +502,9 @@ def test_paid_order_is_honored_after_the_offer_expires(world, razorpay):
     stored.expires_at = NOW - timedelta(seconds=1)
     stored.generated_at = NOW - timedelta(hours=1)
     PersonalizedOfferService(w.db).expire_due()
+    # Persist expiry before verification releases its read transaction.
+    w.db.commit()
+    assert stored.status == "expired"
     assert verify(w, user, data).status_code == 200
     w.db.expire_all()
     assert w.db.get(UserPersonalizedOffer, offer.id).status == "converted"

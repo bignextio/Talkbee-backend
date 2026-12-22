@@ -19,6 +19,7 @@ from app.models.coin_purchase import CoinPurchase
 from app.models.wallet_transaction import WalletTransaction
 from app.services import razorpay_service
 from tests.test_coin_packages import api, pg_engine  # noqa: F401
+from tests.payment_fakes import mock_checkout, payment_for
 
 SECRET = "rzp_test_secret"
 
@@ -38,14 +39,17 @@ def razorpay_keys(monkeypatch):
 def stub_orders(razorpay_keys, monkeypatch):
     """Fake the Razorpay Orders API for the API tests."""
     counter = iter(range(1, 10_000))
-    monkeypatch.setattr(
-        razorpay_service, "create_order",
-        lambda *, amount, currency, receipt, notes=None: razorpay_service.RazorpayOrder(
-            order_id=f"order_test_{next(counter)}",
-            amount_paise=razorpay_service.to_minor_units(amount),
-            currency=currency,
-        ),
-    )
+    payments = mock_checkout(monkeypatch)
+
+    def create_order(*, amount, currency, receipt, notes=None):
+        n = next(counter)
+        order_id, payment_id = f"order_test{n}", f"pay_test{n}"
+        paise = razorpay_service.to_minor_units(amount)
+        payments[payment_id] = payment_for(order_id, payment_id, paise, currency)
+        return razorpay_service.RazorpayOrder(order_id, paise, currency)
+
+    monkeypatch.setattr(razorpay_service, "create_order", create_order)
+    return payments
 
 
 # --- service -----------------------------------------------------------------
@@ -118,7 +122,7 @@ def _initiate(client, headers, package):
     return response.json()["data"]
 
 
-def _verify(client, headers, data, *, payment_id="pay_test_1", signature=None):
+def _verify(client, headers, data, *, payment_id="pay_test1", signature=None):
     order_id = data["razorpay_order_id"]
     return client.post("/api/v1/wallet/purchase/verify", headers=headers, json={
         "purchase_id": data["purchase_id"],
@@ -194,9 +198,8 @@ def test_verify_rejects_mismatched_order(api, stub_orders):
 def test_webhook_settles_and_is_idempotent_with_verify(api, stub_orders):
     client, db, user, _, packages, headers = api
     data = _initiate(client, headers, packages[0])
-    body = json.dumps({"event": "payment.captured", "payload": {"payment": {"entity": {
-        "id": "pay_test_1", "order_id": data["razorpay_order_id"],
-    }}}}).encode()
+    body = json.dumps({"entity": "event", "event": "payment.captured",
+                       "payload": {"payment": {"entity": stub_orders["pay_test1"]}}}).encode()
     signature = hmac.new(b"whsec_test", body, hashlib.sha256).hexdigest()
     hook = client.post("/api/v1/wallet/purchase/razorpay-webhook", content=body,
                        headers={"X-Razorpay-Signature": signature, "Content-Type": "application/json"})

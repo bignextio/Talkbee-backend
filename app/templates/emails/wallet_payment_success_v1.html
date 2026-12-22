@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ subject }}</title>
+  <style>
+    @media only screen and (max-width: 540px) {
+      .panel { padding: 18px 14px !important; font-size: 17px !important; line-height: 26px !important; }
+      .coins { font-size: 36px !important; line-height: 44px !important; }
+      .details { font-size: 15px !important; }
+      .file { padding: 12px 10px !important; font-size: 15px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#140c1b;color:#cbbfd4;font-family:'Segoe UI',Arial,sans-serif;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#140c1b">
+<tr><td align="center" style="padding:10px;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:920px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word;">
+    <tr><td align="center" style="padding-bottom:18px;">
+      <img src="cid:{{ cid }}" alt="EmoTalker" width="184" style="display:block;border:0;width:184px;max-width:100%;height:auto;color:#ff638b;font-size:24px;font-weight:bold;">
+    </td></tr>
+    <tr><td class="panel" bgcolor="#201329" style="padding:22px 20px 16px;border:1px solid #392c42;border-radius:16px;color:#cbbfd4;font-size:20px;line-height:32px;">
+      <table role="presentation" align="center" cellspacing="0" cellpadding="0" style="margin:0 auto;">
+        <tr><td align="center" aria-hidden="true" style="width:28px;height:28px;border:3px solid #60c6ad;border-radius:50%;color:#60c6ad;font-size:22px;line-height:28px;font-weight:bold;">✓</td></tr>
+      </table>
+      <h1 style="clear:both;margin:0;padding:15px 0 17px;text-align:center;font-size:24px;line-height:32px;color:#fff3e8;">Payment Successful!</h1>
+      Hi {{ i.customer.name }},
+      <p style="margin:16px 0;">Thank you for purchasing coins on EmoTalker. Your coins have been successfully credited to your wallet.</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;">
+        <tr><td align="center" bgcolor="#2b1b37" style="border-radius:16px;padding:18px 12px;color:#cbbfd4;font-size:18px;line-height:24px;">
+          <div class="coins" style="font-size:58px;line-height:70px;font-weight:900;color:#fff3e8;">{{ i.purchased_coins }} COINS</div>
+          {% if bonus %}<div style="font-size:15px;">{{ bonus }}</div>{% endif %}
+          Amount paid: {{ amount }}
+        </td></tr>
+      </table>
+      <div style="margin:24px 0 18px;border-top:1px solid #392b42;"></div>
+      <table role="presentation" class="details" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;font-size:18px;line-height:24px;color:#cbbfd4;">
+        <tr><td width="42%" style="padding:8px 0;">Invoice number</td><td align="right" style="color:#fff3e8;">{{ i.invoice_number }}</td></tr>
+        <tr><td style="padding:8px 0;">Payment date</td><td align="right" style="color:#fff3e8;">{{ date }}</td></tr>
+      </table>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;margin-top:6px;">
+        <tr><td class="file" bgcolor="#2b1b37" style="border-radius:8px;padding:16px 20px;font-size:18px;line-height:23px;color:#d4c8db;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;font-size:inherit;color:inherit;">
+            <tr><td width="36" aria-hidden="true"><div style="border:2px solid #eb5078;color:#eb5078;width:16px;line-height:20px;text-align:center;border-radius:5px;">≡</div></td>
+            <td><strong style="color:#fff3e8;">{{ filename }}</strong><br>GST invoice · Email attachment</td></tr>
+          </table>
+        </td></tr>
+      </table>
+      <p style="margin:16px 0 0;font-size:18px;line-height:26px;">Thank you for choosing EmoTalker!</p>
+    </td></tr>
+    <tr><td align="center" style="padding:12px 0 4px;color:#a295ae;font-size:14px;line-height:20px;">
+      © {{ i.issue_date.year }} EmoTalker. All rights reserved.<br>{{ i.seller.legal_name }}
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>

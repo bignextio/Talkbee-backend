@@ -47,6 +47,8 @@ def initiate_offer_purchase(db: Session, user_id: uuid.UUID, offer_id: uuid.UUID
 
     if offer.pending_purchase_id is not None:
         existing = db.get(CoinPurchase, offer.pending_purchase_id)
+        if existing is not None and existing.payment_status == "pending" and existing.payment_provider != "razorpay":
+            raise OfferError(409, "offers.not_available")
         if existing is not None and existing.payment_status == "pending" and existing.provider_order_id:
             return InitiatedOfferPurchase(
                 existing, offer, package, razorpay_service.to_minor_units(existing.amount), existing.currency, True,

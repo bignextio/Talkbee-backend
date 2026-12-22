@@ -40,6 +40,7 @@ from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
+from app.api.routes.invoices import router as invoices_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_kyc import router as admin_kyc_router
 from app.api.routes.admin_offers import router as admin_offers_router
@@ -311,6 +312,7 @@ app.include_router(calls_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_offers_router)
 app.include_router(wallet_router)
+app.include_router(invoices_router)
 app.include_router(admin_offers_router)
 app.include_router(admin_marketing_router)
 app.include_router(devices_router)

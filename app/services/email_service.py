@@ -2,6 +2,8 @@
 
 import smtplib
 import ssl
+import base64
+from dataclasses import dataclass
 from email.errors import HeaderParseError
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -121,6 +123,23 @@ class EmailQuotaExceededError(EmailDeliveryError):
         self.retry_after_seconds = retry_after_seconds
 
 
+@dataclass(frozen=True, slots=True)
+class EmailAttachment:
+    """Verified in-memory attachment; filesystem paths are never accepted."""
+    filename: str
+    content: bytes
+    mime_type: str = "application/pdf"
+
+    def __post_init__(self):
+        if (not isinstance(self.filename, str) or not self.filename
+                or len(self.filename) > 255 or any(c in self.filename for c in "\\/\r\n\x00")):
+            raise EmailValidationError("Invalid attachment filename")
+        if type(self.content) is not bytes or not self.content or len(self.content) > 5 * 1024 * 1024:
+            raise EmailValidationError("Invalid attachment content")
+        if not isinstance(self.mime_type, str) or self.mime_type != "application/pdf":
+            raise EmailValidationError("Invalid attachment MIME type")
+
+
 class EmailService:
     """Send email through the selected email provider."""
 
@@ -196,6 +215,7 @@ class EmailService:
         body: str,
         *,
         html_body: str | None = None,
+        attachments: tuple[EmailAttachment, ...] = (),
     ) -> EmailMessage:
         address = self._validate_recipient(recipient)
 
@@ -259,6 +279,12 @@ class EmailService:
                 charset="utf-8",
             )
 
+        for attachment in attachments:
+            if not isinstance(attachment, EmailAttachment):
+                raise EmailValidationError("Invalid email attachment")
+            message.add_attachment(attachment.content, maintype="application",
+                                   subtype="pdf", filename=attachment.filename)
+
         return message
 
     def send_email(
@@ -269,7 +295,8 @@ class EmailService:
         *,
         html_body: str | None = None,
         idempotency_key: str | None = None,
-    ) -> None:
+        attachments: tuple[EmailAttachment, ...] = (),
+    ) -> str | None:
         """Send one email or raise a sanitized service exception."""
 
         if self.config.EMAIL_PROVIDER == "resend":
@@ -285,18 +312,18 @@ class EmailService:
                 subject,
                 body,
                 html_body=html_body,
+                attachments=attachments,
             )
 
-            provider.send(
+            return provider.send(
                 sender=str(message["From"]),
                 recipient=message["To"].addresses[0].addr_spec,
                 subject=str(message["Subject"]),
                 body=body,
                 html_body=html_body,
                 idempotency_key=idempotency_key,
+                attachments=attachments,
             )
-
-            return
 
         self._validate_configuration()
 
@@ -305,6 +332,7 @@ class EmailService:
             subject,
             body,
             html_body=html_body,
+            attachments=attachments,
         )
 
         config = self.config
