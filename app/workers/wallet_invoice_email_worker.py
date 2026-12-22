@@ -10,7 +10,10 @@ from sqlalchemy import or_, select
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import WalletInvoice, WalletInvoiceDocument, WalletInvoiceEmailDelivery
-from app.services.email_service import EmailAttachment, EmailPermanentDeliveryError, EmailService
+from app.services.email_service import (
+    EmailAttachment, EmailConfigurationError, EmailDisabledError, EmailPermanentDeliveryError,
+    EmailService, EmailValidationError,
+)
 from app.services.wallet_invoice_email_service import EmailPresentationError, render_payment_email
 from app.services.wallet_invoice_presentation_service import build_invoice_presentation
 from app.services.wallet_invoice_storage_factory import configured_invoice_storage
@@ -18,6 +21,8 @@ from app.services.wallet_invoice_storage_service import ArchiveMetadata
 
 LEASE_SECONDS = 300
 MAX_BATCH = 8
+# Waits before retrying an email that failed before reaching the provider.
+RETRY_DELAYS_SECONDS = (60, 300, 900, 3600)
 
 
 def claim_batch(limit: int = 1):
@@ -46,6 +51,9 @@ def claim_batch(limit: int = 1):
 def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -> str:
     if not settings.WALLET_INVOICE_EMAIL_ENABLED:
         return "disabled"
+    # Until the provider is called nothing can have been sent, so any failure
+    # before that point is safe to retry. After it, the outcome is unknown.
+    submitting = False
     try:
         with SessionLocal() as db, db.begin():
             delivery = db.scalar(select(WalletInvoiceEmailDelivery).where(
@@ -71,6 +79,7 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
             rendered = render_payment_email(invoice=presentation, archived_pdf=content,
                                             archived_sha256=metadata.sha256)
             service = email_service or EmailService()
+            submitting = True
             provider_id = service.send_email(
                 delivery.recipient_email, rendered.subject, rendered.text,
                 html_body=rendered.html,
@@ -92,11 +101,40 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
     except EmailPresentationError:
         _fail(delivery_id, lease_token, "email_presentation_invalid")
         return "failed"
+    except EmailValidationError:
+        _fail(delivery_id, lease_token, "email_invalid_message")
+        return "failed"
+    except (EmailDisabledError, EmailConfigurationError) as exc:
+        # Raised by configuration checks before any provider call.
+        _retry_later(delivery_id, lease_token, _code(exc))
+        return "retry_scheduled"
     except Exception as exc:
+        if not submitting:
+            _retry_later(delivery_id, lease_token, _code(exc))
+            return "retry_scheduled"
         # Network/timeout outcomes are never blindly retried: reconciliation
         # must establish whether the provider accepted the idempotency key.
         _unknown(delivery_id, lease_token, type(exc).__name__.lower()[:64])
         return "delivery_unknown"
+
+
+def _code(exc: BaseException) -> str:
+    return type(exc).__name__.lower()[:64]
+
+
+def _retry_later(delivery_id, token, code):
+    with SessionLocal() as db, db.begin():
+        row = db.scalar(select(WalletInvoiceEmailDelivery).where(
+            WalletInvoiceEmailDelivery.id == delivery_id,
+            WalletInvoiceEmailDelivery.lease_token == token,
+        ).with_for_update())
+        if row:
+            delay = RETRY_DELAYS_SECONDS[min(max(row.attempt_count, 1), len(RETRY_DELAYS_SECONDS)) - 1]
+            row.status = "retry_scheduled"
+            row.failure_code = code
+            row.lease_token = None
+            row.lease_expires_at = None
+            row.next_retry_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
 
 
 def _unknown(delivery_id, token, code):
