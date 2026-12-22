@@ -4,6 +4,7 @@ import logging
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -26,8 +27,25 @@ class SettledPurchase:
     balance_coins: int
 
 
+PURCHASE_IDEMPOTENCY_PREFIX = "coin-purchase:"
+
+
 def purchase_idempotency_key(purchase: CoinPurchase) -> str:
-    return f"coin-purchase:{purchase.id}"
+    return f"{PURCHASE_IDEMPOTENCY_PREFIX}{purchase.id}"
+
+
+def purchase_id_from_idempotency_key(key: object) -> UUID | None:
+    """The purchase a wallet credit came from, or None for any other entry.
+
+    Only the purchase credit itself matches; the separate offer-bonus credit
+    (``coin-purchase-offer-bonus:``) does not, so one purchase maps to one row.
+    """
+    if not isinstance(key, str) or not key.startswith(PURCHASE_IDEMPOTENCY_PREFIX):
+        return None
+    try:
+        return UUID(key[len(PURCHASE_IDEMPOTENCY_PREFIX):])
+    except ValueError:
+        return None
 
 
 def offer_bonus_idempotency_key(purchase: CoinPurchase) -> str:

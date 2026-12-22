@@ -16,6 +16,7 @@ from app.core.dependencies import get_current_user
 from app.core.exceptions import LocalizedHTTPException
 from app.core.localization import get_request_language, translate
 from app.models.user import User
+from app.models.wallet_invoice import WalletInvoice
 from app.models.wallet_transaction import WalletTransaction
 from app.schemas.wallet import (
     WalletBalanceResponse,
@@ -42,7 +43,11 @@ from app.schemas.wallet import (
 from app.services import razorpay_service
 from app.schemas.payment_evidence import MalformedEvidence, check_identifier
 from app.services import razorpay_payment_service as payments
-from app.services.coin_purchase_service import CapturePending, settle_paid_purchase
+from app.services.coin_purchase_service import (
+    CapturePending,
+    purchase_id_from_idempotency_key,
+    settle_paid_purchase,
+)
 from app.services.purchase_revalidation import PurchaseTerms
 
 
@@ -156,6 +161,45 @@ def get_wallet(
     }
 
 
+def _issued_invoices(db: Session, user_id: UUID, entries) -> dict:
+    """Issued invoices for the purchase credits on this page, by purchase id.
+
+    One query for the whole page. A purchase credit's idempotency key names
+    its purchase, and an invoice belongs to exactly one purchase; the user
+    filter keeps another account's invoice out even if keys were ever reused.
+    """
+    purchase_ids = {
+        purchase_id
+        for row in entries
+        if (purchase_id := purchase_id_from_idempotency_key(
+            getattr(row, "idempotency_key", None)
+        )) is not None
+    }
+    if not purchase_ids:
+        return {}
+    rows = db.execute(
+        select(
+            WalletInvoice.purchase_id,
+            WalletInvoice.id,
+            WalletInvoice.invoice_number,
+        ).where(
+            WalletInvoice.user_id == user_id,
+            WalletInvoice.purchase_id.in_(purchase_ids),
+            WalletInvoice.status == "issued",
+        )
+    ).all()
+    return {row.purchase_id: row for row in rows}
+
+
+def _invoice_fields(invoices: dict, row) -> dict:
+    invoice = invoices.get(
+        purchase_id_from_idempotency_key(getattr(row, "idempotency_key", None))
+    )
+    if invoice is None:
+        return {"invoice_id": None, "invoice_number": None}
+    return {"invoice_id": invoice.id, "invoice_number": invoice.invoice_number}
+
+
 @router.get(
     "/transactions",
     response_model=WalletTransactionResponse,
@@ -214,6 +258,7 @@ def list_wallet_transactions(
         .offset((page - 1) * limit)
         .limit(limit)
     ).all()
+    invoices = _issued_invoices(db, current_user.id, entries)
 
     return {
         "success": True,
@@ -230,6 +275,7 @@ def list_wallet_transactions(
                     ),
                     "call_id": row.call_id,
                     "created_at": row.created_at,
+                    **_invoice_fields(invoices, row),
                 }
                 for row in entries
             ],
