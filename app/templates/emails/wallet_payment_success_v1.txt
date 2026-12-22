@@ -1,0 +1,20 @@
+EmoTalker
+Payment Successful!
+
+Hi {{ i.customer.name }},
+
+Thank you for purchasing coins on EmoTalker. Your coins have been successfully credited to your wallet.
+
+{{ i.purchased_coins }} COINS
+{% if bonus %}{{ bonus }}
+{% endif %}Amount paid: {{ amount }}
+
+Invoice number: {{ i.invoice_number }}
+Payment date: {{ date }}
+
+GST invoice · Email attachment: {{ filename }}
+
+Thank you for choosing EmoTalker!
+
+© {{ i.issue_date.year }} EmoTalker. All rights reserved.
+{{ i.seller.legal_name }}

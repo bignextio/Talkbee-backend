@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="{{ invoice.document_language }}">
+<head>
+  <meta charset="utf-8">
+  <title>GST Tax Invoice {{ invoice.invoice_number }}</title>
+  <!-- invoice-style -->
+</head>
+<body data-invoice-number="{{ invoice.invoice_number }}">
+{% set i = invoice %}
+{% macro money(value) -%}
+  {{ '₹' if i.currency == 'INR' else i.currency ~ ' ' }}{{ "{:.2f}".format(value) }}
+{%- endmacro %}
+{% macro state(region) -%}{{ region.name }} ({{ region.code }}){%- endmacro %}
+{% macro day(date) -%}{{ date.day }} {{ date.strftime('%b %Y') }}{%- endmacro %}
+{% macro row(label, value) %}
+  <tr><td>{{ label }}</td><td>{{ value }}</td></tr>
+{% endmacro %}
+<header>
+  <div class="brand">
+    <img src="{{ logo_url }}" alt="EmoTalker">
+    <strong>{{ i.seller.legal_name }}</strong>
+  </div>
+  <div class="title"><h1>TAX INVOICE</h1>Original for recipient</div>
+</header>
+<hr>
+{% set extended_seller = (
+    i.seller.legal_name|length > 100
+    or i.seller.address|join(' ')|length > 400
+) %}
+<section class="details{% if extended_seller %} extended{% endif %}">
+  <div class="seller">
+    <h3>Sold by</h3>
+    <h2>{{ i.seller.legal_name }}</h2>
+    {% for line in i.seller.address %}{{ line }}<br>{% endfor %}
+    <div class="registration">GSTIN: {{ i.seller.gstin }}</div>
+    State: {{ state(i.seller.state) }}
+  </div>
+  <div class="metadata">
+    <table><tbody>
+      {{ row("Invoice number", i.invoice_number) }}
+      {{ row("Invoice date", day(i.issue_date)) }}
+      {{ row("Place of supply", state(i.place_of_supply)) }}
+      {{ row("Payment reference", i.payment_reference) }}
+      {{ row("Payment date", day(i.payment_date)) }}
+      {{ row("Reverse charge", "Yes" if i.reverse_charge else "No") }}
+    </tbody></table>
+  </div>
+</section>
+<section class="customer">
+  <h3>Bill to</h3>
+  <h2>{{ i.customer.name }}</h2>
+  {{ i.customer.billing_address|join(', ') }}<br>
+  State: {{ state(i.customer.billing_state) }}<br>
+  {{ i.customer.email }}
+</section>
+{% set wide = (i.original_amount or i.total_amount_paid) >= 10000000 %}
+<table class="items{% if wide %} wide{% endif %}">
+  <colgroup><col style="width:7%"><col><col style="width:10%"><col style="width:25%"></colgroup>
+  <thead><tr><th>#</th><th>Description of service</th><th>Qty</th><th>Taxable value</th></tr></thead>
+  <tbody><tr>
+    <td>1</td>
+    <td>
+      <div class="coins">{{ i.purchased_coins }} COINS</div>
+      <strong>{{ i.package_description }}</strong>
+      {% if i.package_bonus_coins or i.offer_bonus_coins %}
+        <div class="bonus">Purchased: {{ i.purchased_coins }}
+          {% if i.package_bonus_coins %} · Package bonus: {{ i.package_bonus_coins }}{% endif %}
+          {% if i.offer_bonus_coins %} · Offer bonus: {{ i.offer_bonus_coins }}{% endif %}
+          · Credited: {{ i.total_credited_coins }}
+        </div>
+      {% endif %}
+      <div class="sac">SAC: {{ i.sac }}</div>
+    </td>
+    <td>{{ i.package_quantity }}</td>
+    <td>{{ money(i.taxable_value) }}</td>
+  </tr></tbody>
+</table>
+<table class="summary{% if wide %} wide{% endif %}">
+  <tbody>
+    {% if i.discount_amount %}
+      {{ row("Original amount", money(i.original_amount)) }}
+      {{ row("Discount", "−" ~ money(i.discount_amount)) }}
+    {% endif %}
+    {{ row("Taxable value", money(i.taxable_value)) }}
+    {% for component in i.tax_components %}
+      {% set rate = "{:f}".format(component.rate) %}
+      {{ row(component.name ~ " @ " ~ (rate.rstrip('0').rstrip('.') if '.' in rate else rate) ~ "%",
+             money(component.amount)) }}
+    {% endfor %}
+  </tbody>
+  <tbody class="total"><tr>
+    <td>Total (incl. GST)</td><td>{{ money(i.total_amount_paid) }}</td>
+  </tr></tbody>
+</table>
+<section class="words">
+  <h3>Amount in words</h3>
+  <strong>{{ i.amount_in_words }}</strong>
+  <div>Total tax: {{ i.tax_amount_in_words }}</div>
+</section>
+<section class="closing">
+  {% if i.payment_status == "paid" %}
+    <div class="paid"><span></span>PAID IN FULL — {{ day(i.payment_date) }}</div>
+  {% endif %}
+  <div class="authorization">
+    <strong>For {{ i.seller.legal_name }}</strong>
+    <div class="signature">{% if signature_url %}<img src="{{ signature_url }}" alt="Signature">{% endif %}</div>
+    Authorised Signatory
+  </div>
+  <div class="notice">This is a computer-generated invoice.</div>
+  <hr>
+  <footer><strong>{{ i.seller.legal_name }}</strong><br>GSTIN: {{ i.seller.gstin }}</footer>
+</section>
+</body>
+</html>

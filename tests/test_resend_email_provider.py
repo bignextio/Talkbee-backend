@@ -351,6 +351,29 @@ def test_provider_returns_email_id(
     assert email_id == "mock-resend-email-id"
 
 
+def test_provider_maps_cid_logo_to_supported_inline_attachment(
+    prevent_real_delivery,
+):
+    provider = ResendEmailProvider(make_config())
+    logo = b"synthetic-logo"
+
+    provider.send(
+        sender="Emotalker <notifications@example.test>",
+        recipient="recipient@example.test",
+        subject="Invoice",
+        body="Invoice body",
+        html_body='<img src="cid:wallet-logo-v1@emotalker">',
+        inline_logo=logo,
+        inline_logo_cid="wallet-logo-v1@emotalker",
+    )
+
+    params = prevent_real_delivery.call_args.args[0]
+    inline = params["attachments"][0]
+    assert inline["content_id"] == "wallet-logo-v1@emotalker"
+    assert inline["content_type"] == "image/png"
+    assert inline["content"]
+
+
 def test_sdk_configuration_restored(
     prevent_real_delivery,
 ):

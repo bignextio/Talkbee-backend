@@ -19,6 +19,7 @@ from app.services.presence_service import PresenceService
 from app.services.push_service import PushService
 from app.services.livekit_service import LiveKitService
 from app.services.call_termination_service import process_termination_request
+from app.services.wallet_invoice_events import WALLET_INVOICE_EVENT_PREFIX
 
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,10 @@ def _claim():
                 OutboxEvent.available_at <= datetime.now(timezone.utc),
                 ~OutboxEvent.event_type.startswith(
                     "account_deletion.email.",
+                    autoescape=True,
+                ),
+                ~OutboxEvent.event_type.startswith(
+                    WALLET_INVOICE_EVENT_PREFIX,
                     autoescape=True,
                 ),
             )
@@ -64,7 +69,7 @@ def _mark(event_id, error=None):
     with SessionLocal() as db:
         event = db.get(OutboxEvent, event_id)
 
-        if event is None:
+        if event is None or event.event_type.startswith(WALLET_INVOICE_EVENT_PREFIX):
             return
 
         if error is None:
@@ -211,6 +216,11 @@ async def run():
                 continue
 
             event_id, kind, payload = item
+
+            # Never publish or acknowledge a misrouted invoice claim.
+            if kind.startswith(WALLET_INVOICE_EVENT_PREFIX):
+                log.warning("Ignoring misrouted wallet invoice event")
+                continue
 
             try:
                 host_id = payload.get("host_id")

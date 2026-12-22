@@ -16,6 +16,12 @@ from app.models.livekit_webhook_event import LiveKitWebhookEvent
 from app.models.support_ticket import SupportTicket, SupportTicketSubject
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.wallet_invoice import WalletInvoice
+from app.models.wallet_invoice_sequence import WalletInvoiceSequence
+from app.models.wallet_invoice_document import WalletInvoiceDocument
+from app.models.wallet_invoice_pdf_staging import WalletInvoicePDFStaging
+from app.models.wallet_invoice_email_delivery import WalletInvoiceEmailDelivery
+from app.models.wallet_invoice_email_reconciliation import WalletInvoiceEmailReconciliation
 from app.models.promotional_offer import (
     OfferRuleConfig,
     OfferSettings,
@@ -46,6 +52,11 @@ __all__ = [
     "Call",
     "CallHistory",
     "Wallet",
+    "WalletInvoice",
+    "WalletInvoiceSequence",
+    "WalletInvoiceDocument",
+    "WalletInvoicePDFStaging",
+    "WalletInvoiceEmailDelivery",
     "CoinPackage",
     "OfferRuleConfig",
     "OfferSettings",

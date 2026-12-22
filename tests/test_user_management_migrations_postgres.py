@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
+from alembic.script import ScriptDirectory
 
 from app.models.user import User
 
@@ -78,7 +79,8 @@ def assert_head_and_models(engine, alembic):
     # Run the actual deployment command twice, including the no-op rerun.
     alembic("upgrade", "head")
     alembic("upgrade", "head")
-    assert "61606e2aa79a (head)" in alembic("current")
+    head = ScriptDirectory(str(ROOT / "migrations")).get_current_head()
+    assert f"{head} (head)" in alembic("current")
     columns = {column["name"]: column for column in sa.inspect(engine).get_columns("users")}
     for name in FIELDS:
         actual = columns[name]

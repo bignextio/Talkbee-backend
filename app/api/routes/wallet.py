@@ -1,14 +1,14 @@
 """Authenticated wallet and coin ledger endpoints."""
 
-import json
 import logging
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -40,7 +40,10 @@ from app.schemas.wallet import (
     CoinPurchaseVerifyData, CoinPurchaseVerifyRequest, CoinPurchaseVerifyResponse,
 )
 from app.services import razorpay_service
-from app.services.coin_purchase_service import lock_purchase_by_order, settle_paid_purchase
+from app.schemas.payment_evidence import MalformedEvidence, check_identifier
+from app.services import razorpay_payment_service as payments
+from app.services.coin_purchase_service import CapturePending, settle_paid_purchase
+from app.services.purchase_revalidation import PurchaseTerms
 
 
 logger = logging.getLogger(__name__)
@@ -448,13 +451,15 @@ def _initiate_offer_purchase(request, current_user, db, language) -> CoinPurchas
     summary="Verify Coin Purchase",
     description=(
         "Confirms a Razorpay Checkout payment using the signature Checkout returned, "
-        "then credits the purchased coins once. Safe to retry. Requires a Bearer access token."
+        "checks capture with Razorpay and credits coins once. On 503 retain the purchase, "
+        "order, payment and signature and retry verification without starting another payment. Requires a Bearer access token."
     ),
     responses={
         400: {"description": "Signature or order does not match this purchase."},
         401: {"description": "Authentication required."},
         404: {"description": "Purchase not found for this user."},
-        409: {"description": "Purchase was already failed or refunded."},
+        409: {"description": "Purchase or payment conflict. Do not initiate another charge."},
+        503: {"description": "Capture pending or verification unavailable. Retry the same verification."},
     },
 )
 def verify_coin_purchase(
@@ -462,39 +467,40 @@ def verify_coin_purchase(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CoinPurchaseVerifyResponse:
-    purchase = db.scalar(
-        select(CoinPurchase)
-        .where(CoinPurchase.id == request.purchase_id, CoinPurchase.user_id == current_user.id)
-        .with_for_update()
-    )
-    if purchase is None:
-        raise HTTPException(status_code=404, detail="Coin purchase not found")
-    if purchase.provider_order_id != request.razorpay_order_id:
-        raise HTTPException(status_code=400, detail="Payment does not match this purchase")
-    if not razorpay_service.verify_payment_signature(
-        order_id=request.razorpay_order_id,
-        payment_id=request.razorpay_payment_id,
-        signature=request.razorpay_signature,
-    ):
-        logger.warning("Rejected coin purchase %s: invalid Razorpay signature", purchase.id)
-        raise HTTPException(status_code=400, detail="Payment could not be verified")
-
     try:
-        settled = settle_paid_purchase(db, purchase, request.razorpay_payment_id)
-        db.commit()
-    except ValueError as exc:
+        purchase = db.scalar(
+            select(CoinPurchase).where(
+                CoinPurchase.id == request.purchase_id, CoinPurchase.user_id == current_user.id,
+            )
+        )
+        if purchase is None:
+            raise HTTPException(status_code=404, detail="Coin purchase not found")
+        if not settings.RAZORPAY_KEY_SECRET.strip():
+            raise _unavailable()
+        if not request.razorpay_signature.isascii() or not razorpay_service.verify_payment_signature(
+            order_id=request.razorpay_order_id,
+            payment_id=request.razorpay_payment_id,
+            signature=request.razorpay_signature,
+        ):
+            raise HTTPException(status_code=400, detail="Payment could not be verified")
+        if purchase.provider_order_id != request.razorpay_order_id:
+            raise HTTPException(status_code=400, detail="Payment does not match this purchase")
+        check_identifier(request.razorpay_order_id, "order")
+        check_identifier(request.razorpay_payment_id, "pay")
+        terms = PurchaseTerms.from_purchase(purchase)
+    except MalformedEvidence:
+        raise HTTPException(status_code=400, detail="Payment could not be verified") from None
+    except SQLAlchemyError:
+        raise _unavailable() from None
+    finally:
         db.rollback()
-        raise HTTPException(status_code=409, detail="This purchase can no longer be completed") from exc
-    except SQLAlchemyError as exc:
-        db.rollback()
-        logger.warning("Coin purchase settlement failed (%s)", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="Coin purchase is temporarily unavailable") from exc
 
+    settled = _complete_payment(db, terms, request.razorpay_payment_id)
     return CoinPurchaseVerifyResponse(
         message="Coin purchase confirmed",
         data=CoinPurchaseVerifyData(
-            purchase_id=settled.purchase.id,
-            payment_status=settled.purchase.payment_status,
+            purchase_id=settled.purchase.purchase_id,
+            payment_status=settled.purchase.payment.payment_status,
             coins_credited=settled.coins_credited,
             balance_coins=settled.balance_coins,
             offer_bonus_coins=settled.purchase.offer_bonus_coins,
@@ -517,28 +523,74 @@ async def razorpay_webhook(
     `order.paid` events and the same secret as RAZORPAY_WEBHOOK_SECRET.
     """
 
-    if not settings.RAZORPAY_WEBHOOK_SECRET:
-        raise HTTPException(status_code=503, detail="Webhook not configured")
     body = await request.body()
-    if not razorpay_service.verify_webhook_signature(body=body, signature=x_razorpay_signature):
-        raise HTTPException(status_code=400, detail="Invalid signature")
+    return await run_in_threadpool(_process_webhook, db, body, x_razorpay_signature)
+
+
+def _unavailable() -> LocalizedHTTPException:
+    return LocalizedHTTPException(status_code=503, message_key="offers.payments_unavailable")
+
+
+def _conflict() -> HTTPException:
+    logger.warning("Payment verification conflict requires reconciliation")
+    return HTTPException(status_code=409, detail="This purchase can no longer be completed")
+
+
+def _process_webhook(db: Session, body: bytes, signature: str) -> dict:
+    if not settings.RAZORPAY_WEBHOOK_SECRET.strip():
+        raise _unavailable()
+    try:
+        event = payments.verify_webhook_payment(body=body, signature=signature)
+    except payments.UnsupportedEvent:
+        return {"status": "ignored"}
+    except payments.IncompleteWebhook:
+        raise _unavailable() from None
+    except payments.ProviderError:
+        raise HTTPException(status_code=400, detail="Invalid signature") from None
+    except MalformedEvidence:
+        raise HTTPException(status_code=400, detail="Invalid payment evidence") from None
 
     try:
-        event = json.loads(body)
-        payment = event["payload"]["payment"]["entity"]
-        order_id, payment_id = payment["order_id"], payment["id"]
-    except (ValueError, KeyError, TypeError):
-        return {"status": "ignored"}
-    if event.get("event") not in {"payment.captured", "order.paid"} or not order_id:
-        return {"status": "ignored"}
+        purchase = db.scalar(select(CoinPurchase).where(
+            CoinPurchase.provider_order_id == event.data.order_id,
+        ))
+        if purchase is None:
+            raise _unavailable()
+        terms = PurchaseTerms.from_purchase(purchase)
+        terms.check(event, event.data.payment_id)
+    except SQLAlchemyError:
+        raise _unavailable() from None
+    except ValueError:
+        raise _conflict() from None
+    finally:
+        db.rollback()
+    _complete_payment(db, terms, event.data.payment_id)
+    return {"status": "ok"}
 
-    purchase = lock_purchase_by_order(db, order_id)
-    if purchase is None:
-        return {"status": "ignored"}
+
+def _complete_payment(db: Session, terms: PurchaseTerms, payment_id: str):
     try:
-        settle_paid_purchase(db, purchase, payment_id)
+        settled = settle_paid_purchase(db, terms, payment_id)
         db.commit()
+        return settled
+    except payments.ProviderError as error:
+        db.rollback()
+        if error.reason == payments.Failure.ID_MISMATCH:
+            raise _conflict() from None
+        raise _unavailable() from None
+    except IntegrityError as error:
+        db.rollback()
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        if constraint == "uq_coin_purchases_provider_payment_id":
+            raise _conflict() from None
+        raise _unavailable() from None
+    except (CapturePending, MalformedEvidence, razorpay_service.RazorpayNotConfiguredError,
+            SQLAlchemyError):
+        db.rollback()
+        raise _unavailable() from None
     except ValueError:
         db.rollback()
-        return {"status": "ignored"}
-    return {"status": "ok"}
+        raise _conflict() from None
+    except Exception:
+        db.rollback()
+        raise

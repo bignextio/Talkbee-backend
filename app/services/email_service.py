@@ -2,6 +2,8 @@
 
 import smtplib
 import ssl
+import base64
+from dataclasses import dataclass
 from email.errors import HeaderParseError
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -121,6 +123,23 @@ class EmailQuotaExceededError(EmailDeliveryError):
         self.retry_after_seconds = retry_after_seconds
 
 
+@dataclass(frozen=True, slots=True)
+class EmailAttachment:
+    """Verified in-memory attachment; filesystem paths are never accepted."""
+    filename: str
+    content: bytes
+    mime_type: str = "application/pdf"
+
+    def __post_init__(self):
+        if (not isinstance(self.filename, str) or not self.filename
+                or len(self.filename) > 255 or any(c in self.filename for c in "\\/\r\n\x00")):
+            raise EmailValidationError("Invalid attachment filename")
+        if type(self.content) is not bytes or not self.content or len(self.content) > 5 * 1024 * 1024:
+            raise EmailValidationError("Invalid attachment content")
+        if not isinstance(self.mime_type, str) or self.mime_type != "application/pdf":
+            raise EmailValidationError("Invalid attachment MIME type")
+
+
 class EmailService:
     """Send email through the selected email provider."""
 
@@ -145,7 +164,11 @@ class EmailService:
                 "SMTP sender email is required."
             )
 
-        if config.SMTP_USE_TLS == config.SMTP_USE_SSL:
+        if config.SMTP_USE_TLS == config.SMTP_USE_SSL and not (
+            not config.SMTP_USE_TLS
+            and getattr(config, "WALLET_INVOICE_LOCAL_SMTP_INSECURE_ENABLED", False)
+            and config.SMTP_HOST in {"127.0.0.1", "localhost", "host.docker.internal"}
+        ):
             raise EmailConfigurationError(
                 "Enable exactly one SMTP encryption mode."
             )
@@ -196,6 +219,9 @@ class EmailService:
         body: str,
         *,
         html_body: str | None = None,
+        inline_logo: bytes | None = None,
+        inline_logo_cid: str | None = None,
+        attachments: tuple[EmailAttachment, ...] = (),
     ) -> EmailMessage:
         address = self._validate_recipient(recipient)
 
@@ -258,6 +284,20 @@ class EmailService:
                 subtype="html",
                 charset="utf-8",
             )
+            if inline_logo is not None and inline_logo_cid:
+                message.get_payload()[-1].add_related(
+                    inline_logo,
+                    maintype="image",
+                    subtype="png",
+                    cid=f"<{inline_logo_cid}>",
+                    disposition="inline",
+                )
+
+        for attachment in attachments:
+            if not isinstance(attachment, EmailAttachment):
+                raise EmailValidationError("Invalid email attachment")
+            message.add_attachment(attachment.content, maintype="application",
+                                   subtype="pdf", filename=attachment.filename)
 
         return message
 
@@ -268,8 +308,11 @@ class EmailService:
         body: str,
         *,
         html_body: str | None = None,
+        inline_logo: bytes | None = None,
+        inline_logo_cid: str | None = None,
         idempotency_key: str | None = None,
-    ) -> None:
+        attachments: tuple[EmailAttachment, ...] = (),
+    ) -> str | None:
         """Send one email or raise a sanitized service exception."""
 
         if self.config.EMAIL_PROVIDER == "resend":
@@ -285,18 +328,22 @@ class EmailService:
                 subject,
                 body,
                 html_body=html_body,
+                inline_logo=inline_logo,
+                inline_logo_cid=inline_logo_cid,
+                attachments=attachments,
             )
 
-            provider.send(
+            return provider.send(
                 sender=str(message["From"]),
                 recipient=message["To"].addresses[0].addr_spec,
                 subject=str(message["Subject"]),
                 body=body,
                 html_body=html_body,
                 idempotency_key=idempotency_key,
+                inline_logo=inline_logo,
+                inline_logo_cid=inline_logo_cid,
+                attachments=attachments,
             )
-
-            return
 
         self._validate_configuration()
 
@@ -305,6 +352,9 @@ class EmailService:
             subject,
             body,
             html_body=html_body,
+            inline_logo=inline_logo,
+            inline_logo_cid=inline_logo_cid,
+            attachments=attachments,
         )
 
         config = self.config

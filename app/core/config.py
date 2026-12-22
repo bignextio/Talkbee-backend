@@ -66,6 +66,20 @@ class Settings(BaseSettings):
     OFFER_WORKER_POLL_SECONDS: int = Field(default=60, ge=5, le=3600)
     OFFER_GENERATION_BATCH_SIZE: int = Field(default=200, ge=1, le=5000)
 
+    # Independent production gates. Synthetic renderer tests need no activation.
+    WALLET_INVOICE_ISSUANCE_ENABLED: bool = False
+    WALLET_INVOICE_EMAIL_ENABLED: bool = False
+    WALLET_INVOICE_DOWNLOAD_ENABLED: bool = False
+    WALLET_INVOICE_RENDER_ENABLED: bool = False
+    # Test-only financial policy support; never enabled by default.
+    WALLET_INVOICE_SYNTHETIC_POLICY_ENABLED: bool = False
+    WALLET_INVOICE_LOCAL_SMTP_INSECURE_ENABLED: bool = False
+
+    # Provider-neutral permanent invoice archive. ``none`` is the safe
+    # default; adapters are selected without changing invoice business logic.
+    WALLET_INVOICE_STORAGE_PROVIDER: Literal["none", "local"] = "none"
+    WALLET_INVOICE_STORAGE_ROOT: str = ""
+
     # Account deletion email notification configuration.
     ACCOUNT_DELETION_EMAIL_ENABLED: bool = False
     ACCOUNT_DELETION_EMAIL_REMINDERS_ENABLED: bool = False
