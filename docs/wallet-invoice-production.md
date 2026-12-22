@@ -60,6 +60,20 @@ Email uses the existing provider settings (`EMAIL_PROVIDER`, `RESEND_*` or
 Turn invoices on only in production. A staging server with these flags would
 issue real numbered invoices under FINZO's GSTIN.
 
+## When an email doesn't arrive
+
+```bash
+python -m scripts.invoice_status            # switches, storage, email, renderer, latest purchases
+python -m scripts.invoice_status --retry-unsent
+```
+
+The worker logs one line per pass, such as `Invoice email pass: accepted=1` or
+`Invoice render pass: retry(StorageUnavailable)=1`. Emails that fail before the
+provider is called (email off or misconfigured, PDF unreadable) are retried
+after 1, 5, 15 and then 60 minutes. A failure during sending is marked
+`delivery_unknown` and not retried automatically, so a customer never gets the
+same invoice twice; check the provider's dashboard before re-queuing it.
+
 ## Purchases made before invoicing was on
 
 ```bash

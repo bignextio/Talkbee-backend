@@ -50,6 +50,18 @@ STAGES: dict[str, tuple[Callable[[], bool], Callable[[], tuple]]] = {
 }
 
 
+def summarize(results) -> str:
+    """Count outcomes, with error codes, without customer data: "ready=1 retry(oserror)=1"."""
+    counts: dict[str, int] = {}
+    for result in results:
+        status = getattr(result, "status", result)
+        status = getattr(status, "value", status)
+        code = getattr(result, "code", None) or getattr(result, "error", None)
+        key = f"{status}({code})" if code else str(status)
+        counts[key] = counts.get(key, 0) + 1
+    return " ".join(f"{key}={count}" for key, count in sorted(counts.items()))
+
+
 def run_stage(name: str, stop: threading.Event, *, poll_seconds: float = POLL_SECONDS,
               error_pause_seconds: float = ERROR_PAUSE_SECONDS) -> None:
     enabled, once = STAGES[name]
@@ -59,7 +71,7 @@ def run_stage(name: str, stop: threading.Event, *, poll_seconds: float = POLL_SE
             try:
                 results = once()
                 if results:
-                    logger.info("Invoice %s pass handled %d item(s)", name, len(results))
+                    logger.info("Invoice %s pass: %s", name, summarize(results))
                     pause = 0  # more work may be waiting
             except Exception as exc:  # noqa: BLE001 - keep the other stages alive
                 logger.error("Invoice %s pass failed (%s)", name, type(exc).__name__)
