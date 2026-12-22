@@ -53,6 +53,21 @@ Add a **persistent volume** mounted at `/var/lib/emotalker/invoices`. Without
 it every redeploy deletes the stored PDFs, and downloads of older invoices then
 return 404. Back the volume up: these are tax records (keep at least 8 years).
 The container creates the folder with mode 0700 on start.
+`scripts.invoice_status` reports the storage check as FAIL while the folder is
+not on its own volume.
+
+### If PDFs were lost (volume added late)
+
+```bash
+python -m scripts.repair_invoice_pdfs           # list stored PDFs whose file is gone
+python -m scripts.repair_invoice_pdfs --apply   # render worker rebuilds them
+```
+
+Add the volume and redeploy first. The invoices themselves don't change; each
+PDF is rendered again from the issued invoice and stored at the same path, and
+each repair is recorded in `wallet_invoice_archive_repairs`. When
+`invoice_status` shows the PDF as ready again, re-queue any stuck email with
+`--requeue` (an email can't be re-queued while its PDF is being rebuilt).
 
 Email uses the existing provider settings (`EMAIL_PROVIDER`, `RESEND_*` or
 `SMTP_*`), the same ones account-deletion emails use.
@@ -80,6 +95,7 @@ full message, send one invoice's email to yourself:
 
 ```bash
 python -m scripts.invoice_email_test --number EMT/26-27/0004 --to you@example.com
+python -m scripts.invoice_email_test --number EMT/26-27/0004 --to you@example.com --fresh  # PDF file missing
 ```
 
 Once the Resend log confirms a stuck email was never sent, re-queue it with
