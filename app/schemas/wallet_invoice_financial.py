@@ -80,8 +80,10 @@ class Buyer(_Frozen):
     registration: Literal["unregistered"]
     name: Text
     email: EmailStr
-    billing_address: Address
-    billing_state: State
+    # Optional for unregistered buyers: GST Rule 46(e) asks for them only from
+    # a taxable value of Rs 50,000. Callers decide whether a sale may omit them.
+    billing_address: Address | None = None
+    billing_state: State | None = None
 
 
 class ComponentRate(_Frozen):
@@ -152,7 +154,7 @@ class FinancialInputs(_Frozen):
         place = self.place_of_supply
         if (seller.code == place.code) != (self.policy.supply == "intra_state"):
             raise ValueError("Explicit place of supply conflicts with supply classification")
-        regions = (seller, place, self.buyer.billing_state)
+        regions = tuple(r for r in (seller, place, self.buyer.billing_state) if r is not None)
         for region, other in combinations(regions, 2):
             if (region.code == other.code) != (region.name.casefold() == other.name.casefold()):
                 raise ValueError("Inconsistent state names and codes")
