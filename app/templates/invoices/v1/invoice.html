@@ -49,8 +49,8 @@
 <section class="customer">
   <h3>Bill to</h3>
   <h2>{{ i.customer.name }}</h2>
-  {{ i.customer.billing_address|join(', ') }}<br>
-  State: {{ state(i.customer.billing_state) }}<br>
+  {% if i.customer.billing_address %}{{ i.customer.billing_address|join(', ') }}<br>{% endif %}
+  {% if i.customer.billing_state %}State: {{ state(i.customer.billing_state) }}<br>{% endif %}
   {{ i.customer.email }}
 </section>
 {% set wide = (i.original_amount or i.total_amount_paid) >= 10000000 %}

@@ -1,0 +1,80 @@
+# Wallet invoices in production
+
+Every paid coin purchase gets a GST tax invoice from FINZO SERVICE PRIVATE
+LIMITED, emailed to the buyer as a PDF and downloadable in the app and the
+admin panel.
+
+## What is issued
+
+| | |
+|---|---|
+| Seller | FINZO SERVICE PRIVATE LIMITED, GSTIN 32AAGCF6888G1ZC, Perumbavoor, Ernakulam, Kerala 683556 (GST REG-06 of 04/12/2025) |
+| Number | `EMT/26-27/0001`: series EMT, Indian financial year, running counter per year |
+| Item | "EmoTalker coins - <package name>", SAC 998439, quantity 1 |
+| Tax | 18% GST inside the price: CGST 9% + SGST 9% |
+| Place of supply | Kerala (32) |
+| Buyer | App user's name (email if no name) and email, unregistered |
+
+The values live in `app/services/wallet_invoice_business_config.py` under
+policy version `finzo.gst18.v1`. Issued invoices keep their own copy. To change
+any of them, add a new policy version; never edit an existing one.
+
+Why intra-state: buyers are unregistered and no address is collected, so under
+IGST Act s.12(2)(b)(ii) the place of supply is the supplier's location. GST
+Rule 46(e) requires an unregistered buyer's address only from a taxable value of
+Rs 50,000; purchases of Rs 50,000 or more go to `review_required` instead.
+Bonus coins are free; tax is on the amount paid. Have the company's accountant
+confirm the SAC and this treatment.
+
+## Flow
+
+1. Payment verified → invoice intent + `wallet.invoice.issue` outbox event.
+2. Issue stage: number, tax and seller/buyer snapshot; PDF document queued.
+3. Render stage: PDF rendered, stored privately, email queued.
+4. Email stage: PDF emailed through the configured email provider.
+
+`python -m app.workers.wallet_invoice_workers` runs stages 2-4. The Dockerfile
+starts it with the other workers.
+
+## Coolify settings
+
+Environment variables (restart after changing):
+
+```text
+WALLET_INVOICE_ISSUANCE_ENABLED=true
+WALLET_INVOICE_RENDER_ENABLED=true
+WALLET_INVOICE_EMAIL_ENABLED=true
+WALLET_INVOICE_DOWNLOAD_ENABLED=true
+WALLET_INVOICE_STORAGE_PROVIDER=local
+WALLET_INVOICE_STORAGE_ROOT=/var/lib/emotalker/invoices
+```
+
+Add a **persistent volume** mounted at `/var/lib/emotalker/invoices`. Without
+it every redeploy deletes the stored PDFs, and downloads of older invoices then
+return 404. Back the volume up: these are tax records (keep at least 8 years).
+The container creates the folder with mode 0700 on start.
+
+Email uses the existing provider settings (`EMAIL_PROVIDER`, `RESEND_*` or
+`SMTP_*`), the same ones account-deletion emails use.
+
+Turn invoices on only in production. A staging server with these flags would
+issue real numbered invoices under FINZO's GSTIN.
+
+## Purchases made before invoicing was on
+
+```bash
+python -m scripts.backfill_wallet_invoices --since 2026-12-01          # list
+python -m scripts.backfill_wallet_invoices --since 2026-12-01 --apply  # queue
+```
+
+Run it inside the backend container after the flags are on. Re-running is safe.
+
+## Not covered yet
+
+- `review_required` invoices (Rs 50,000+, or a user whose email can't be
+  validated) have no retry or resolve tool; they stay visible in the admin panel.
+- PDFs are on the server's disk. A cloud adapter (for example Cloudflare R2) can
+  replace it through `PrivateInvoiceStorage`.
+- The renderer runs in the API container, not the separate locked-down slot
+  `wallet_invoice_render_supervisor.py` recommends.
+- Refunds do not produce credit notes.

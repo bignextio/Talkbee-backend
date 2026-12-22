@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.schemas.payment_evidence import check_identifier
 from app.schemas.wallet_invoice_render import InvoicePresentation
 from app.services.wallet_invoice_amount_words import amount_to_words_inr
+from app.services.wallet_invoice_business_config import PRODUCTION_POLICY_VERSIONS
 from app.services.wallet_invoice_finalization_service import (
     IntegrityConflict, validate_historical_financials,
 )
@@ -26,8 +27,8 @@ _REQUIRED = frozenset("""
     buyer_snapshot place_of_supply_snapshot tax_snapshot line_items tax_components
     template_version financial_policy_version
 """.split())
-# Only the synthetic policy has a verified historical contract so far.
-_SUPPORTED_POLICIES = frozenset({"test.v1", "manual.synthetic.v1"})
+# Synthetic test policies plus the production policies in the business config.
+_SUPPORTED_POLICIES = frozenset({"test.v1", "manual.synthetic.v1"}) | PRODUCTION_POLICY_VERSIONS
 
 
 class InvalidInvoicePresentation(ValueError):
@@ -57,7 +58,7 @@ def _dates(invoice: WalletInvoice):
 
 
 def _assemble(invoice: WalletInvoice) -> InvoicePresentation:
-    allowed_policies = {"test.v1"}
+    allowed_policies = {"test.v1", *PRODUCTION_POLICY_VERSIONS}
     if settings.WALLET_INVOICE_SYNTHETIC_POLICY_ENABLED:
         allowed_policies.add("manual.synthetic.v1")
     if (invoice.status != "issued" or not isinstance(invoice.sequence_id, UUID)
@@ -79,7 +80,7 @@ def _assemble(invoice: WalletInvoice) -> InvoicePresentation:
         invoice_number=invoice.invoice_number, issue_date=issue_date, payment_date=payment_date,
         payment_reference=invoice.payment_reference, payment_status="paid", currency=invoice.currency,
         seller=invoice.seller_snapshot,
-        customer={key: buyer[key] for key in ("name", "email", "billing_address", "billing_state")},
+        customer={key: buyer.get(key) for key in ("name", "email", "billing_address", "billing_state")},
         place_of_supply=invoice.place_of_supply_snapshot,
         reverse_charge=invoice.tax_snapshot["reverse_charge"],
         package_description=item["package_description"], sac=item["sac"],

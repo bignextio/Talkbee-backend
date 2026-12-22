@@ -42,8 +42,8 @@ class InvoiceSeller(_Snapshot):
 class InvoiceCustomer(_Snapshot):
     name: Text
     email: EmailStr
-    billing_address: Address
-    billing_state: BillingState
+    billing_address: Address | None = None
+    billing_state: BillingState | None = None
 
 
 class TaxComponent(_Snapshot):

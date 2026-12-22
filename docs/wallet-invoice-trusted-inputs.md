@@ -1,17 +1,21 @@
 # Trusted invoice inputs
 
-The current `users` table stores identity name and email, but not a customer
-billing address or billing state. `coin_packages` stores package description
-and price, while `coin_purchases` stores the settled payment and coin snapshot.
+`app/services/wallet_invoice_trusted_resolver.py` turns an invoice intent into
+the inputs for issuance:
 
-The application currently has no authoritative seller legal configuration,
-GSTIN registration record, approved tax policy, issuer scope/series, or
-customer billing profile. The trusted resolver therefore returns `None` and
-the existing issuance worker keeps the invoice in `review_required` rather
-than fabricating legal or tax information.
+- Purchase: the settled `coin_purchases` row. It must be paid through Razorpay
+  in INR, with a payment ID and payment time, owned by the invoice's user.
+- Seller, tax policy, place of supply and numbering:
+  `app/services/wallet_invoice_business_config.py` (FINZO SERVICE PRIVATE
+  LIMITED, 18% GST, series EMT).
+- Buyer: the user's name (their email if no name is set) and email, as an
+  unregistered customer with no billing address.
 
-Before enabling issuance, provide an approved business-configuration provider
-and a customer billing-profile source, then validate them through the existing
-`FinancialInputs`, `FinancialPolicy`, `Seller`, `Buyer`, and `NumberingPolicy`
-schemas. Do not enable the feature flags until those sources are present and
-covered by isolated PostgreSQL tests.
+It returns `None`, and the issuance worker marks the invoice
+`review_required`, when the purchase isn't paid, belongs to someone else, is
+Rs 50,000 or more (GST Rule 46(e) then requires the buyer's address), or the
+user's email fails validation.
+
+`production_resolver(identity)` is the worker entry point and opens its own
+read-only session. See [wallet-invoice-production.md](wallet-invoice-production.md)
+for the deployment settings.

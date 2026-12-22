@@ -142,7 +142,7 @@ def test_invalid_purchase(field, value):
     "policy.seller.address", "policy.seller.state", "policy.seller.state.code",
     "policy.rounding", "policy.components", "policy.total_rate", "policy.supply", "policy.sac",
     "policy.reverse_charge", "policy.tax_inclusive", "policy.regime", "buyer", "buyer.name",
-    "buyer.email", "buyer.billing_address", "buyer.registration", "buyer.billing_state",
+    "buyer.email", "buyer.registration",
     "place_of_supply", "place_of_supply.code", "place_of_supply.name",
 ])
 def test_missing_information_requires_review(path):
@@ -291,3 +291,20 @@ def test_presentation_compatibility():
     assert presentation.taxable_value == D("422.88")
     assert presentation.customer.billing_state.code != presentation.place_of_supply.code
     assert presentation.tax_components[0].rate == D("9")
+
+
+def test_unregistered_buyer_may_omit_the_address():
+    # GST Rule 46(e): an unregistered buyer's address is needed only from Rs 50,000.
+    data = terms()
+    del data["buyer"]["billing_address"], data["buyer"]["billing_state"]
+    result = calculate(data)
+    assert result.inputs.buyer.billing_address is None and result.inputs.buyer.billing_state is None
+    assert (result.taxable_amount, result.total_tax) == (D("422.88"), D("76.12"))
+
+
+@pytest.mark.parametrize("field,value", [("billing_address", ()), ("billing_state", {"name": "X", "code": "99"})])
+def test_a_supplied_address_is_still_checked(field, value):
+    data = terms()
+    data["buyer"][field] = value
+    with pytest.raises(ValidationError):
+        calculate(data)
