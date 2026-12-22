@@ -264,7 +264,6 @@ def test_new_adapter_instance(root, storage):
         metadata()
     ) == CONTENT
 
-
 @linux_only
 def test_distinct_document_keys(root, storage):
     second_key = generate_object_key(

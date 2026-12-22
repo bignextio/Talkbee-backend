@@ -325,4 +325,3 @@ def _render_and_verify_layout(monkeypatch, presentation, *, inter):
     assert len(summary_pages) == 1
 
     return pdf
-

@@ -147,4 +147,3 @@ def test_ready_transition_requires_staged_token(issued_document):
     db.delete(db.get(WalletInvoicePDFStaging, document_id))
     db.flush()
     assert db.get(WalletInvoicePDFStaging, document_id) is None
-
