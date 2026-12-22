@@ -21,6 +21,7 @@ from app.models.wallet_invoice_sequence import WalletInvoiceSequence
 from app.models.wallet_invoice_document import WalletInvoiceDocument
 from app.models.wallet_invoice_pdf_staging import WalletInvoicePDFStaging
 from app.models.wallet_invoice_email_delivery import WalletInvoiceEmailDelivery
+from app.models.wallet_invoice_email_reconciliation import WalletInvoiceEmailReconciliation
 from app.models.promotional_offer import (
     OfferRuleConfig,
     OfferSettings,

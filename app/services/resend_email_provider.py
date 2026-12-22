@@ -281,6 +281,8 @@ class ResendEmailProvider:
         body: str,
         html_body: str | None = None,
         idempotency_key: str | None = None,
+        inline_logo: bytes | None = None,
+        inline_logo_cid: str | None = None,
         attachments: tuple[EmailAttachment, ...] = (),
     ) -> str:
         """Submit a validated email and return its provider ID."""
@@ -311,12 +313,20 @@ class ResendEmailProvider:
         if html_body is not None:
             params["html"] = html_body
 
+        if inline_logo is not None and inline_logo_cid:
+            params.setdefault("attachments", []).append({
+                "filename": "emotalker-logo.png",
+                "content": base64.b64encode(inline_logo).decode("ascii"),
+                "content_type": "image/png",
+                "content_id": inline_logo_cid,
+            })
+
         if attachments:
-            params["attachments"] = [{
+            params.setdefault("attachments", []).extend([{
                 "filename": item.filename,
                 "content": base64.b64encode(item.content).decode("ascii"),
                 "content_type": item.mime_type,
-            } for item in attachments]
+            } for item in attachments])
 
         options: resend.Emails.SendOptions | None = None
 

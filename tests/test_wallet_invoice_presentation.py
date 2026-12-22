@@ -186,6 +186,15 @@ def test_unknown_matching_version():
         build(invoice)
 
 
+def test_manual_synthetic_policy_is_presentable(monkeypatch):
+    invoice = issued()
+    invoice.financial_policy_version = invoice.tax_snapshot["version"] = "manual.synthetic.v1"
+    # The production default rejects isolated synthetic policies.
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "WALLET_INVOICE_SYNTHETIC_POLICY_ENABLED", True)
+    assert build(invoice).total_amount_paid == Decimal("499.00")
+
+
 @pytest.mark.parametrize("value", [None, {}, WalletInvoice()])
 def test_unavailable(value):
     with pytest.raises(InvalidInvoicePresentation, match="unavailable"):

@@ -15,6 +15,7 @@ from app.services.wallet_invoice_storage_factory import configured_invoice_stora
 from app.services.wallet_invoice_storage_service import (
     ArchiveMetadata, InvoiceStorageError, StorageNotFound, StorageUnavailable,
 )
+from app.services.wallet_invoice_pdf_service import attachment_filename
 
 router = APIRouter(prefix="/api/v1/invoices", tags=["Invoices"])
 
@@ -71,7 +72,16 @@ def invoice_details(
         "place_of_supply": invoice.place_of_supply_snapshot}}
 
 
-@router.get("/{invoice_id}/download", summary="Download my invoice PDF")
+@router.get(
+    "/{invoice_id}/download",
+    summary="Download my invoice PDF",
+    responses={
+        200: {"description": "Invoice PDF", "content": {"application/pdf": {}}},
+        404: {"description": "Invoice or archived PDF not found"},
+        409: {"description": "Invoice PDF is not ready"},
+        503: {"description": "Invoice PDF storage is unavailable"},
+    },
+)
 @router.get("/{invoice_id}/pdf", include_in_schema=False)
 def download_invoice(
     invoice_id: UUID = Path(...), current_user: User = Depends(get_current_user),
@@ -97,4 +107,4 @@ def download_invoice(
     except (InvoiceStorageError, StorageUnavailable, ValueError, TypeError):
         raise HTTPException(status_code=503, detail="Invoice PDF is unavailable") from None
     return Response(content=content, media_type="application/pdf",
-                    headers={"Content-Disposition": f'attachment; filename="{invoice.invoice_number}.pdf"'})
+                    headers={"Content-Disposition": f'attachment; filename="{attachment_filename(invoice.invoice_number)}"'})

@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import WalletInvoiceDocument, WalletInvoicePDFStaging
+from app.models import WalletInvoice, WalletInvoiceDocument, WalletInvoiceEmailDelivery, WalletInvoicePDFStaging
 from app.services.wallet_invoice_storage_service import (
     ArchiveMetadata, PrivateInvoiceStorage,
     generate_object_key, validate_pdf,
@@ -77,4 +77,27 @@ def archive_staged_pdf(
 
     db.delete(staged)
     db.flush([staged])
+    _ensure_invoice_email_delivery(db, invoice_id=document.invoice_id, document_id=document.id)
     return metadata
+
+
+def _ensure_invoice_email_delivery(db: Session, *, invoice_id: UUID, document_id: UUID) -> None:
+    """Queue exactly one email after a verified private archive exists."""
+    existing = db.scalar(select(WalletInvoiceEmailDelivery).where(
+        WalletInvoiceEmailDelivery.invoice_id == invoice_id,
+        WalletInvoiceEmailDelivery.document_id == document_id,
+    ).with_for_update())
+    if existing is not None:
+        return
+    invoice = db.scalar(select(WalletInvoice).where(WalletInvoice.id == invoice_id).with_for_update())
+    email = (invoice.buyer_snapshot or {}).get("email") if invoice is not None else None
+    if not isinstance(email, str) or not email.strip():
+        raise InvoiceArchiveError("missing_invoice_email")
+    db.add(WalletInvoiceEmailDelivery(
+        invoice_id=invoice_id,
+        document_id=document_id,
+        recipient_email=email,
+        idempotency_key=f"wallet-invoice-email:{invoice_id}",
+        status="pending",
+        attempt_count=0,
+    ))

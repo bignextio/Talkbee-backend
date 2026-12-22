@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import WalletInvoice, WalletInvoiceDocument, WalletInvoiceEmailDelivery
 from app.services.email_service import EmailAttachment, EmailPermanentDeliveryError, EmailService
-from app.services.wallet_invoice_email_service import render_payment_email
+from app.services.wallet_invoice_email_service import EmailPresentationError, render_payment_email
 from app.services.wallet_invoice_presentation_service import build_invoice_presentation
 from app.services.wallet_invoice_storage_factory import configured_invoice_storage
 from app.services.wallet_invoice_storage_service import ArchiveMetadata
@@ -74,6 +74,8 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
             provider_id = service.send_email(
                 delivery.recipient_email, rendered.subject, rendered.text,
                 html_body=rendered.html,
+                inline_logo=rendered.logo_png,
+                inline_logo_cid=rendered.logo_cid,
                 idempotency_key=delivery.idempotency_key,
                 attachments=(EmailAttachment(rendered.attachment_filename, content),),
             )
@@ -86,6 +88,9 @@ def process_claim(delivery_id: UUID, lease_token: UUID, *, email_service=None) -
             return "accepted"
     except EmailPermanentDeliveryError:
         _fail(delivery_id, lease_token, "email_permanent_failure")
+        return "failed"
+    except EmailPresentationError:
+        _fail(delivery_id, lease_token, "email_presentation_invalid")
         return "failed"
     except Exception as exc:
         # Network/timeout outcomes are never blindly retried: reconciliation

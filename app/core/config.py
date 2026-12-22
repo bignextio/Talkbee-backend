@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     WALLET_INVOICE_EMAIL_ENABLED: bool = False
     WALLET_INVOICE_DOWNLOAD_ENABLED: bool = False
     WALLET_INVOICE_RENDER_ENABLED: bool = False
+    # Test-only financial policy support; never enabled by default.
+    WALLET_INVOICE_SYNTHETIC_POLICY_ENABLED: bool = False
+    WALLET_INVOICE_LOCAL_SMTP_INSECURE_ENABLED: bool = False
 
     # Provider-neutral permanent invoice archive. ``none`` is the safe
     # default; adapters are selected without changing invoice business logic.

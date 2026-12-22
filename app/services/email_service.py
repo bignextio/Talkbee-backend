@@ -164,7 +164,11 @@ class EmailService:
                 "SMTP sender email is required."
             )
 
-        if config.SMTP_USE_TLS == config.SMTP_USE_SSL:
+        if config.SMTP_USE_TLS == config.SMTP_USE_SSL and not (
+            not config.SMTP_USE_TLS
+            and getattr(config, "WALLET_INVOICE_LOCAL_SMTP_INSECURE_ENABLED", False)
+            and config.SMTP_HOST in {"127.0.0.1", "localhost", "host.docker.internal"}
+        ):
             raise EmailConfigurationError(
                 "Enable exactly one SMTP encryption mode."
             )
@@ -215,6 +219,8 @@ class EmailService:
         body: str,
         *,
         html_body: str | None = None,
+        inline_logo: bytes | None = None,
+        inline_logo_cid: str | None = None,
         attachments: tuple[EmailAttachment, ...] = (),
     ) -> EmailMessage:
         address = self._validate_recipient(recipient)
@@ -278,6 +284,14 @@ class EmailService:
                 subtype="html",
                 charset="utf-8",
             )
+            if inline_logo is not None and inline_logo_cid:
+                message.get_payload()[-1].add_related(
+                    inline_logo,
+                    maintype="image",
+                    subtype="png",
+                    cid=f"<{inline_logo_cid}>",
+                    disposition="inline",
+                )
 
         for attachment in attachments:
             if not isinstance(attachment, EmailAttachment):
@@ -294,6 +308,8 @@ class EmailService:
         body: str,
         *,
         html_body: str | None = None,
+        inline_logo: bytes | None = None,
+        inline_logo_cid: str | None = None,
         idempotency_key: str | None = None,
         attachments: tuple[EmailAttachment, ...] = (),
     ) -> str | None:
@@ -312,6 +328,8 @@ class EmailService:
                 subject,
                 body,
                 html_body=html_body,
+                inline_logo=inline_logo,
+                inline_logo_cid=inline_logo_cid,
                 attachments=attachments,
             )
 
@@ -322,6 +340,8 @@ class EmailService:
                 body=body,
                 html_body=html_body,
                 idempotency_key=idempotency_key,
+                inline_logo=inline_logo,
+                inline_logo_cid=inline_logo_cid,
                 attachments=attachments,
             )
 
@@ -332,6 +352,8 @@ class EmailService:
             subject,
             body,
             html_body=html_body,
+            inline_logo=inline_logo,
+            inline_logo_cid=inline_logo_cid,
             attachments=attachments,
         )
 

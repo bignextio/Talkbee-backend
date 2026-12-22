@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import inspect
 
 from app.models import WalletInvoice
+from app.core.config import settings
 from app.schemas.payment_evidence import check_identifier
 from app.schemas.wallet_invoice_render import InvoicePresentation
 from app.services.wallet_invoice_amount_words import amount_to_words_inr
@@ -26,7 +27,7 @@ _REQUIRED = frozenset("""
     template_version financial_policy_version
 """.split())
 # Only the synthetic policy has a verified historical contract so far.
-_SUPPORTED_POLICIES = frozenset({"test.v1"})
+_SUPPORTED_POLICIES = frozenset({"test.v1", "manual.synthetic.v1"})
 
 
 class InvalidInvoicePresentation(ValueError):
@@ -56,9 +57,12 @@ def _dates(invoice: WalletInvoice):
 
 
 def _assemble(invoice: WalletInvoice) -> InvoicePresentation:
+    allowed_policies = {"test.v1"}
+    if settings.WALLET_INVOICE_SYNTHETIC_POLICY_ENABLED:
+        allowed_policies.add("manual.synthetic.v1")
     if (invoice.status != "issued" or not isinstance(invoice.sequence_id, UUID)
             or invoice.template_version != "v1"
-            or invoice.financial_policy_version not in _SUPPORTED_POLICIES
+            or invoice.financial_policy_version not in allowed_policies
             or invoice.payment_provider != "razorpay"):
         raise ValueError
     check_identifier(invoice.payment_reference, "pay")

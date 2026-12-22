@@ -26,7 +26,7 @@ def test_upgrade_repeat_downgrade_and_legacy_outbox(migration_db):
 
     alembic("upgrade", "head")
     alembic("upgrade", "head")
-    assert "20261222_0001 (head)" in alembic("current")
+    assert "20261222_0002 (head)" in alembic("current")
     inspector = sa.inspect(engine)
     models = (WalletInvoice, WalletInvoiceSequence, WalletInvoiceDocument, WalletInvoiceEmailDelivery, WalletInvoicePDFStaging)
     invoice_tables = {m.__tablename__ for m in models}

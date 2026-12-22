@@ -8,6 +8,8 @@ from enum import Enum
 from uuid import UUID
 import signal
 import threading
+import logging
+import traceback
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +29,7 @@ LEASE_SECONDS = 300
 MAX_FAILURES = 5
 MAX_CLAIMS = 10
 _RETRY = "invoice_retry_persistence"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +84,25 @@ class _Disabled(Exception):
 def _enabled():
     if not settings.WALLET_INVOICE_ISSUANCE_ENABLED:
         raise _Disabled()
+
+
+def _sanitized_traceback(exc: BaseException) -> str:
+    """Return traceback frames without exception text, locals, or arguments."""
+    return "".join(traceback.format_list(traceback.extract_tb(exc.__traceback__)))
+
+
+def _log_unexpected_failure(claim: Claim, exc: BaseException) -> None:
+    logger.error(
+        "Invoice issuance failed unexpectedly",
+        extra={
+            "invoice_id": str(claim.invoice_id),
+            "outbox_event_id": str(claim.event_id),
+            "attempt": claim.attempt,
+            "error_classification": "invoice_hold_unexpected",
+            "exception_type": type(exc).__name__,
+            "sanitized_traceback": _sanitized_traceback(exc),
+        },
+    )
 
 
 @contextmanager
@@ -243,7 +265,8 @@ def process_claim(claim: Claim, resolver: Resolver) -> Result:
         code = "invoice_hold_allocation"
     except InvalidInvocation:
         code = "invoice_hold_input"
-    except Exception:
+    except Exception as exc:
+        _log_unexpected_failure(claim, exc)
         code = "invoice_hold_unexpected"
     return _record_failure(claim, code)
 

@@ -108,6 +108,7 @@ def test_filename():
     assert pdf.attachment_filename("TEST/ONLY/001") == "TEST-ONLY-001.pdf"
     assert pdf.attachment_filename('../bad\\name\r\n"') == "bad-name.pdf"
     assert pdf.attachment_filename("CON").startswith("invoice-")
+    assert pdf.attachment_filename("EMT/26-27/0002") == "EMT-26-27-0002.pdf"
     assert pdf.attachment_filename("..") == pdf.attachment_filename("..")
 
 
