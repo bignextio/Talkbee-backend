@@ -1,0 +1,10 @@
+# One-off deploy of the referral link Worker:
+#
+#   cp deploy.env.example deploy.env   # then fill it in
+#   docker compose run --rm --build deploy
+services:
+  deploy:
+    build: .
+    env_file: deploy.env
+    # It deploys and exits; never restart it in a loop.
+    restart: "no"

@@ -18,7 +18,22 @@ The Worker only checks the code's format. The API validates it at signup.
 npm test        # node --test, no dependencies
 ```
 
-## Deploy
+## Deploy with Docker (no login prompt)
+
+```sh
+cd cloudflare/referral-link-worker
+cp deploy.env.example deploy.env    # fill in the three values
+docker compose run --rm --build deploy
+```
+
+It runs the tests, deploys, and sets `REFERRAL_WORKER_SECRET`, then exits.
+Run it again after any change to the Worker. `deploy.env` is never
+committed or copied into the image.
+
+The API token needs the "Edit Cloudflare Workers" template, limited to your
+account and the `emotalker.com` zone.
+
+## Deploy by hand
 
 ```sh
 cd cloudflare/referral-link-worker
