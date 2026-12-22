@@ -43,6 +43,7 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.invoices import router as invoices_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_kyc import router as admin_kyc_router
+from app.api.routes.admin_invoices import router as admin_invoices_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.admin_marketing import router as admin_marketing_router
 from app.api.routes.devices import router as devices_router
@@ -317,6 +318,7 @@ app.include_router(admin_offers_router)
 app.include_router(admin_marketing_router)
 app.include_router(devices_router)
 app.include_router(admin_kyc_router)
+app.include_router(admin_invoices_router)
 app.include_router(referrals_router)
 app.include_router(referrals_v1_router)
 app.include_router(admin_referrals_router)

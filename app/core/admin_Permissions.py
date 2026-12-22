@@ -34,6 +34,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         # Referral program settings; approving a held referral credits coins.
         "referrals.read",
         "referrals.manage",
+        # Customer invoices (buyer name, email, address); downloads are audited.
+        "invoices.read",
     },
     AdminRole.ADMIN: {
     },
@@ -47,6 +49,7 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "payouts.manage",
         "marketing.read",
         "referrals.read",
+        "invoices.read",
     },
 }
 

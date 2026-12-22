@@ -324,5 +324,9 @@
     "admin_referral.not_approvable": "தகுதி பெற்று மதிப்பாய்வுக்காக காத்திருக்கும் பரிந்துரைகளை மட்டுமே அங்கீகரிக்க முடியும்.",
     "admin_referral.not_rejectable": "இந்த பரிந்துரை ஏற்கனவே வெகுமதி பெற்றது, நிராகரிக்கப்பட்டது அல்லது காலாவதியானது.",
     "admin_referral.participant_inactive": "ஒரு பங்கேற்பாளரின் கணக்கு இனி செயலில் இல்லை.",
-    "admin_referral.invalid_settings": "தவறான பரிந்துரை அமைப்புகள்: {reason}"
+    "admin_referral.invalid_settings": "தவறான பரிந்துரை அமைப்புகள்: {reason}",
+    "invoice.pdf_not_ready": "இன்வாய்ஸ் PDF இன்னும் தயாராகிறது. பின்னர் மீண்டும் முயற்சிக்கவும்.",
+    "invoice.pdf_missing": "இன்வாய்ஸ் PDF சேமிப்பகத்தில் இல்லை.",
+    "invoice.storage_unavailable": "இன்வாய்ஸ்கள் தற்போது கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",
+    "invoice.download_disabled": "இந்த சர்வரில் இன்வாய்ஸ் பதிவிறக்கம் முடக்கப்பட்டுள்ளது."
 }
