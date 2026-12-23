@@ -535,6 +535,11 @@ def admin_kyc_summary(db: Session, *, user_id: uuid.UUID, config: Settings = set
     if summary["upi"] is not None:
         upi = _latest(db, UpiVerification, user_id, "VALID")
         summary["upi"]["name_at_bank"] = upi.name_at_bank
+    if summary["bank"] is not None:
+        from app.services import bank_verification_service as bank_rpd
+
+        bank = bank_rpd.latest_success(db, user_id) or bank_rpd.latest_any(db, user_id)
+        summary["bank"]["name_at_bank"] = bank.name_at_bank
     summary["has_pan_document"] = (
         db.scalar(select(PanDocument.id).where(PanDocument.user_id == user_id).limit(1)) is not None
     )
@@ -788,40 +793,56 @@ def _latest(db: Session, model, user_id: uuid.UUID, success_status: str):
 def kyc_summary(db: Session, *, user_id: uuid.UUID, config: Settings = settings) -> dict[str, Any]:
     """Business rules, in order:
 
-    VERIFIED            PAN VERIFIED, UPI VALID, each with a MATCH/EXACT_MATCH
-                        internal name match, and the PAN name matching the bank name.
-    PARTIALLY_VERIFIED  at least one of PAN VERIFIED / UPI VALID.
-    PENDING             a latest attempt is still PENDING.
+    VERIFIED            PAN VERIFIED with a MATCH/EXACT_MATCH internal name match, and a
+                        payout account whose bank name matches the PAN name. The payout
+                        account is a bank account verified by Reverse Penny Drop (SUCCESS
+                        with a UPI ID), or else a UPI ID verified by penny drop (VALID, its
+                        own name match MATCH/EXACT_MATCH).
+    PARTIALLY_VERIFIED  at least one of PAN VERIFIED / UPI VALID / bank SUCCESS.
+    PENDING             a latest attempt is still PENDING (bank: CREATED).
     NOT_VERIFIED        attempts exist but none succeeded.
     NOT_STARTED         no attempts.
 
     This is the app's own status, not a regulatory KYC determination.
     """
 
+    from app.services import bank_verification_service as bank_rpd
+
     pan = _latest(db, PanVerification, user_id, "VERIFIED")
     upi = _latest(db, UpiVerification, user_id, "VALID")
+    bank = bank_rpd.latest_success(db, user_id) or bank_rpd.latest_any(db, user_id)
     pan_ok = pan is not None and pan.verification_status == "VERIFIED"
     upi_ok = upi is not None and upi.verification_status == "VALID"
+    bank_ok = bank is not None and bank.status == "SUCCESS" and bool(bank.upi) and bool(bank.name_at_bank)
 
-    cross = UNAVAILABLE
-    if pan_ok and upi_ok:
-        cross = match_names(
-            pan.registered_name, upi.name_at_bank, threshold=config.UPI_NAME_MATCH_THRESHOLD
-        ).match_result
+    def cross_with(name_at_bank):
+        if not pan_ok:
+            return UNAVAILABLE
+        return match_names(pan.registered_name, name_at_bank, threshold=config.UPI_NAME_MATCH_THRESHOLD).match_result
 
-    if (
-        pan_ok
-        and upi_ok
-        and pan.name_match_result in GOOD_NAME_MATCH
-        and upi.name_match_result in GOOD_NAME_MATCH
-        and cross in GOOD_NAME_MATCH
-    ):
+    pan_good = pan_ok and pan.name_match_result in GOOD_NAME_MATCH
+    bank_cross = cross_with(bank.name_at_bank) if bank_ok else UNAVAILABLE
+    upi_cross = cross_with(upi.name_at_bank) if upi_ok else UNAVAILABLE
+    account = None
+    if pan_good and bank_ok and bank_cross in GOOD_NAME_MATCH:
+        account = {"method": "BANK_ACCOUNT", "vpa": bank.upi, "name_at_bank": bank.name_at_bank,
+                   "masked_bank_account": bank.masked_bank_account, "ifsc": bank.ifsc,
+                   "upi_verification_id": None, "bank_verification_id": bank.id}
+    elif pan_good and upi_ok and upi.name_match_result in GOOD_NAME_MATCH and upi_cross in GOOD_NAME_MATCH:
+        account = {"method": "UPI", "vpa": upi.vpa, "name_at_bank": upi.name_at_bank,
+                   "masked_bank_account": upi.masked_bank_account, "ifsc": upi.ifsc,
+                   "upi_verification_id": upi.id, "bank_verification_id": None}
+    cross = bank_cross if bank_ok else upi_cross
+
+    if account is not None:
         overall = "VERIFIED"
-    elif pan_ok or upi_ok:
+    elif pan_ok or upi_ok or bank_ok:
         overall = "PARTIALLY_VERIFIED"
-    elif any(r is not None and r.verification_status == "PENDING" for r in (pan, upi)):
+    elif any(r is not None and r.verification_status == "PENDING" for r in (pan, upi)) or (
+        bank is not None and bank.status == "CREATED"
+    ):
         overall = "PENDING"
-    elif pan is not None or upi is not None:
+    elif pan is not None or upi is not None or bank is not None:
         overall = "NOT_VERIFIED"
     else:
         overall = "NOT_STARTED"
@@ -840,6 +861,15 @@ def kyc_summary(db: Session, *, user_id: uuid.UUID, config: Settings = settings)
             "name_match_result": upi.name_match_result,
             "verified_at": upi.verified_at,
         },
+        "bank": None if bank is None else {
+            "verification_id": bank.verification_id,
+            "status": bank.status,
+            "upi": bank.upi,
+            "masked_bank_account": bank.masked_bank_account,
+            "ifsc": bank.ifsc,
+            "verified_at": bank.processed_on if bank.status == "SUCCESS" else None,
+        },
         "pan_upi_name_match_result": cross,
+        "payout_account": account,
         "kyc_status": overall,
     }

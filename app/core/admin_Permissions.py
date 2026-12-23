@@ -36,6 +36,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "referrals.manage",
         # Customer invoices (buyer name, email, address); downloads are audited.
         "invoices.read",
+        # Host bank account verifications (masked account, holder name).
+        "bank_verifications.read",
     },
     AdminRole.ADMIN: {
     },
@@ -50,6 +52,7 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "marketing.read",
         "referrals.read",
         "invoices.read",
+        "bank_verifications.read",
     },
 }
 

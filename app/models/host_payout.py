@@ -50,9 +50,13 @@ class HostPayout(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="INR", server_default=text("'INR'"))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING_APPROVAL", server_default=text("'PENDING_APPROVAL'"))
 
-    # Destination snapshot from the host's verified UPI at request time.
+    # Destination snapshot at request time: from a verified UPI ID, or the UPI
+    # ID a Reverse Penny Drop bank verification was paid from.
     upi_verification_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("upi_verifications.id", name="fk_host_payouts_upi_verification_id", ondelete="SET NULL")
+    )
+    bank_verification_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bank_verifications.id", name="fk_host_payouts_bank_verification_id", ondelete="SET NULL")
     )
     vpa: Mapped[str] = mapped_column(String(255), nullable=False)
     beneficiary_name: Mapped[str] = mapped_column(String(100), nullable=False)

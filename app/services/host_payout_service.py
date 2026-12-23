@@ -2,7 +2,9 @@
 
 Database work only (sync Session); the routes make the Cashfree calls.
 Rules:
-- Only hosts with kyc_status VERIFIED (PAN + UPI, names matching) can request.
+- Only hosts with kyc_status VERIFIED (PAN + a payout account, names matching) can request.
+  Payouts go to that account's UPI ID: the one a Reverse Penny Drop was paid from, or a
+  UPI ID verified by penny drop.
 - Amount: PAYOUT_MIN_AMOUNT_INR..PAYOUT_MAX_AMOUNT_INR and at most the
   available (post-hold) balance. One open payout per host.
 - The host row is locked while the balance is checked, so two requests
@@ -104,15 +106,6 @@ def _host_for_user(db: Session, user_id: uuid.UUID, *, lock: bool = False) -> Ho
     return host
 
 
-def _verified_upi(db: Session, user_id: uuid.UUID) -> UpiVerification | None:
-    return db.scalar(
-        select(UpiVerification)
-        .where(UpiVerification.user_id == user_id, UpiVerification.verification_status == "VALID")
-        .order_by(UpiVerification.verified_at.desc())
-        .limit(1)
-    )
-
-
 def _open_payout(db: Session, host_id: uuid.UUID) -> HostPayout | None:
     return db.scalar(
         select(HostPayout).where(HostPayout.host_id == host_id, HostPayout.status.in_(OPEN_PAYOUT_STATUSES))
@@ -126,15 +119,16 @@ def payout_overview(
 
     host = _host_for_user(db, user_id)
     balance = earnings_balance(db, host.id, now=now)
-    kyc_status = kyc_summary(db, user_id=user_id, config=config)["kyc_status"]
-    upi = _verified_upi(db, user_id) if kyc_status == "VERIFIED" else None
+    summary = kyc_summary(db, user_id=user_id, config=config)
+    kyc_status = summary["kyc_status"]
+    account = summary["payout_account"] if kyc_status == "VERIFIED" else None
     open_payout = _open_payout(db, host.id)
     minimum = config.PAYOUT_MIN_AMOUNT_INR * 100
     maximum = config.PAYOUT_MAX_AMOUNT_INR * 100
 
     if not config.PAYOUTS_ENABLED:
         blocked = "PAYOUTS_DISABLED"
-    elif kyc_status != "VERIFIED" or upi is None:
+    elif kyc_status != "VERIFIED" or account is None:
         blocked = "KYC_REQUIRED"
     elif open_payout is not None:
         blocked = "PAYOUT_IN_PROGRESS"
@@ -159,7 +153,7 @@ def payout_overview(
         "maximum_inr": paise_to_rupees(maximum),
         "earnings_hold_days": config.HOST_EARNINGS_HOLD_DAYS,
         "kyc_status": kyc_status,
-        "destination_vpa": mask_vpa(upi.vpa) if upi is not None else None,
+        "destination_vpa": mask_vpa(account["vpa"]) if account is not None else None,
         "can_request": blocked is None,
         "blocked_reason": blocked,
         "open_payout": None if open_payout is None else payout_view(open_payout),
@@ -175,9 +169,10 @@ def request_payout(
 ) -> HostPayout:
     host = _host_for_user(db, user_id, lock=True)
     summary = kyc_summary(db, user_id=user_id, config=config)
-    upi = _verified_upi(db, user_id)
-    if summary["kyc_status"] != "VERIFIED" or upi is None:
+    account = summary["payout_account"]
+    if summary["kyc_status"] != "VERIFIED" or account is None:
         raise PayoutError(409, "payout.kyc_required")
+    upi = db.get(UpiVerification, account["upi_verification_id"]) if account["upi_verification_id"] else None
     if _open_payout(db, host.id) is not None:
         raise PayoutError(409, "payout.already_open")
 
@@ -205,9 +200,11 @@ def request_payout(
         amount_paise=amount,
         currency="INR",
         status="PENDING_APPROVAL",
-        upi_verification_id=upi.id,
-        vpa=upi.vpa,
-        beneficiary_name=beneficiary_name(upi.name_at_bank, pan.registered_name if pan else None, upi.customer_name),
+        upi_verification_id=account["upi_verification_id"],
+        bank_verification_id=account["bank_verification_id"],
+        vpa=account["vpa"],
+        beneficiary_name=beneficiary_name(account["name_at_bank"], pan.registered_name if pan else None,
+                                          upi.customer_name if upi else None),
         environment=config.CASHFREE_PAYOUT_ENV,
     )
     db.add(payout)

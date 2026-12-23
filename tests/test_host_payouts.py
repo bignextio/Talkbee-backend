@@ -183,7 +183,6 @@ def env(pg_engine, monkeypatch):
     monkeypatch.setattr(settings, "CASHFREE_PAYOUT_CLIENT_SECRET", SecretStr(SECRET))
     monkeypatch.setattr(settings, "CASHFREE_PAYOUT_PUBLIC_KEY", SecretStr(""))
     kyc_state = {"status": "VERIFIED"}
-    monkeypatch.setattr(payouts, "kyc_summary", lambda db, *, user_id, config=None: {"kyc_status": kyc_state["status"]})
 
     with pg_engine.connect() as connection:
         outer = connection.begin()
@@ -198,13 +197,20 @@ def env(pg_engine, monkeypatch):
         admin = AdminUser(email=f"admin-{uuid4().hex}@example.test", hashed_password="x", name="Finance", role="finance")
         db.add_all([host, admin])
         db.flush()
-        db.add(UpiVerification(
+        upi = UpiVerification(
             user_id=host_user.id, verification_id=f"upi_{uuid4().hex[:20]}", merchant_user_id=str(host_user.id),
             vpa=VPA, customer_name="John Doe", name_at_bank="JOHN DOE", verification_status="VALID",
             environment="sandbox", consent_given=True, consent_timestamp=datetime.now(timezone.utc),
             consent_purpose=settings.CASHFREE_UPI_CONSENT_PURPOSE, verified_at=datetime.now(timezone.utc),
-        ))
+        )
+        db.add(upi)
         db.commit()
+        account = {"method": "UPI", "vpa": VPA, "name_at_bank": "JOHN DOE", "masked_bank_account": None,
+                   "ifsc": None, "upi_verification_id": upi.id, "bank_verification_id": None}
+        monkeypatch.setattr(payouts, "kyc_summary", lambda db, *, user_id, config=None: {
+            "kyc_status": kyc_state["status"],
+            "payout_account": account if kyc_state["status"] == "VERIFIED" else None,
+        })
 
         cashfree = Cashfree()
         client = CashfreePayoutClient(settings, transport=httpx.MockTransport(cashfree.handler))
