@@ -43,6 +43,7 @@ from app.api.routes.wallet import router as wallet_router
 from app.api.routes.invoices import router as invoices_router
 from app.api.routes.wallet_offers import router as wallet_offers_router
 from app.api.routes.admin_kyc import router as admin_kyc_router
+from app.api.routes.admin_bank_verifications import router as admin_bank_verifications_router
 from app.api.routes.admin_invoices import router as admin_invoices_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.admin_marketing import router as admin_marketing_router
@@ -57,6 +58,7 @@ from app.api.routes.account_deletion_web import (
 )
 from app.api.routes.host_earnings import router as host_earnings_router
 from app.api.routes.kyc_verification import router as kyc_verification_router
+from app.api.routes.bank_verification import router as bank_verification_router
 from app.api.routes.turn import router as turn_router
 from app.api.routes.pricing import router as pricing_router
 from app.api.routes.host_payouts import router as host_payouts_router
@@ -318,6 +320,7 @@ app.include_router(admin_offers_router)
 app.include_router(admin_marketing_router)
 app.include_router(devices_router)
 app.include_router(admin_kyc_router)
+app.include_router(admin_bank_verifications_router)
 app.include_router(admin_invoices_router)
 app.include_router(referrals_router)
 app.include_router(referrals_v1_router)
@@ -330,6 +333,7 @@ app.include_router(host_earnings_router)
 app.include_router(livekit_webhooks_router)
 app.include_router(warnings_router)
 app.include_router(kyc_verification_router)
+app.include_router(bank_verification_router)
 app.include_router(turn_router)
 app.include_router(pricing_router)
 app.include_router(host_payouts_router)

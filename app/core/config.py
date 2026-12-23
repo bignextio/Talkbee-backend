@@ -183,6 +183,12 @@ class Settings(BaseSettings):
     # Paid verification requests per user, per kind (PAN/UPI/DigiLocker).
     KYC_VERIFICATION_RATE_LIMIT_MAX_REQUESTS: int = Field(default=5, ge=1)
     KYC_VERIFICATION_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=3600, ge=60)
+    # Bank account verification (Cashfree Reverse Penny Drop) status refreshes
+    # per user. Status checks are free at Cashfree but rate limited there.
+    BANK_VERIFICATION_REFRESH_RATE_LIMIT_MAX_REQUESTS: int = Field(default=20, ge=1)
+    BANK_VERIFICATION_REFRESH_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=600, ge=10)
+    # Extra attempts for a status check after a timeout, network error, 429 or 5xx.
+    BANK_VERIFICATION_STATUS_RETRIES: int = Field(default=2, ge=0, le=5)
     # A successful result for the same PAN/VPA is reused for this long
     # instead of paying for a new verification.
     KYC_RESULT_REUSE_DAYS: int = Field(default=30, ge=0)
