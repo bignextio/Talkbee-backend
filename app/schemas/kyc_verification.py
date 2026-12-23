@@ -221,10 +221,37 @@ class KycUpiSummary(BaseModel):
     verified_at: datetime | None = None
 
 
+class KycBankSummary(BaseModel):
+    verification_id: str
+    status: Literal["CREATED", "SUCCESS", "FAILURE", "EXPIRED"] = Field(
+        description="Latest Reverse Penny Drop bank verification (the newest SUCCESS if there is one)."
+    )
+    upi: str | None = Field(default=None, description="UPI ID the Rs 1 was paid from; payouts go here.")
+    masked_bank_account: str | None = None
+    ifsc: str | None = None
+    verified_at: datetime | None = None
+
+
+class KycPayoutAccount(BaseModel):
+    method: Literal["BANK_ACCOUNT", "UPI"] = Field(
+        description="BANK_ACCOUNT: verified by paying Rs 1 (Reverse Penny Drop). UPI: verified UPI ID (older method)."
+    )
+    vpa: str = Field(description="UPI ID payouts are sent to.")
+    name_at_bank: str | None = None
+    masked_bank_account: str | None = None
+    ifsc: str | None = None
+
+
 class KycStatusData(BaseModel):
     pan: KycPanSummary | None = None
     upi: KycUpiSummary | None = None
-    pan_upi_name_match_result: NameMatchResult
+    bank: KycBankSummary | None = None
+    pan_upi_name_match_result: NameMatchResult = Field(
+        description="PAN name against the payout account's bank name (bank verification if any, else UPI)."
+    )
+    payout_account: KycPayoutAccount | None = Field(
+        default=None, description="Where payouts go. Set only when kyc_status is VERIFIED."
+    )
     kyc_status: Literal["NOT_STARTED", "PENDING", "NOT_VERIFIED", "PARTIALLY_VERIFIED", "VERIFIED"]
 
 
@@ -257,9 +284,14 @@ class AdminKycUpiSummary(KycUpiSummary):
     name_at_bank: str | None = Field(default=None, description="Account holder name the bank returned.")
 
 
+class AdminKycBankSummary(KycBankSummary):
+    name_at_bank: str | None = Field(default=None, description="Account holder name the bank returned.")
+
+
 class AdminKycData(KycStatusData):
     pan: AdminKycPanSummary | None = None
     upi: AdminKycUpiSummary | None = None
+    bank: AdminKycBankSummary | None = None
     has_pan_document: bool = Field(description="Whether a DigiLocker PAN PDF is stored and can be downloaded.")
 
 

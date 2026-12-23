@@ -20,6 +20,27 @@ class StatusBadge(BaseModel):
     )
 
 
+class BankVerificationStartRequest(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"consent": True}]})
+    consent: bool = Field(
+        description=(
+            "The host agreed that EmoTalker may verify the bank account they pay Rs 1 from, through "
+            "Cashfree, and use the UPI ID they pay from for payouts. Must be true."
+        )
+    )
+
+
+class RpdPayment(BaseModel):
+    valid_until: datetime = Field(description="Pay before this time (about 10 minutes after creation).")
+    upi_link: str | None = Field(description="Generic UPI intent (upi://pay?...): opens the UPI app chooser.")
+    gpay: str | None = Field(description="Google Pay deep link.")
+    phonepe: str | None = Field(description="PhonePe deep link.")
+    paytm: str | None = Field(description="Paytm deep link.")
+    bhim: str | None = Field(description="BHIM deep link.")
+    url: str | None = Field(description="Cashfree hosted payment page, only if enabled on the Cashfree account.")
+    qr_code: str | None = Field(description="Base64 PNG QR code to scan from another phone.")
+
+
 class BankVerificationData(BaseModel):
     verification_id: str = Field(description="Our ID for the Reverse Penny Drop request.")
     ref_id: str | None = Field(description="Cashfree's reference ID for the request.")
@@ -48,6 +69,9 @@ class BankVerificationData(BaseModel):
     last_checked_at: datetime | None = Field(description="Last status check with Cashfree.")
     error_code: str | None = Field(description="Code of the last failed status check, if any.")
     is_final: bool = Field(description="True when no further changes are expected; refresh then calls nothing.")
+    payment: RpdPayment | None = Field(
+        description="How to pay the Rs 1, while the request is CREATED and still valid. Null otherwise."
+    )
     created_at: datetime
 
 
@@ -72,6 +96,7 @@ _EXAMPLE = {
     "last_checked_at": "2026-12-23T07:06:11Z",
     "error_code": None,
     "is_final": False,
+    "payment": None,
     "created_at": "2026-12-23T07:04:40Z",
 }
 
@@ -90,6 +115,27 @@ class BankVerificationRefreshResponse(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {**_EXAMPLE, "refreshed": True}}]})
     success: bool = True
     data: BankVerificationRefreshData
+
+
+class BankVerificationStartData(BankVerificationData):
+    reused: bool = Field(description="True when a still-payable request already existed and is returned instead.")
+
+
+class BankVerificationStartResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"success": True, "data": {
+        **_EXAMPLE, "status": "CREATED", "status_display": {"value": "CREATED", "label": "Waiting for payment", "tone": "info"},
+        "reversal_status": None, "reversal_display": None, "masked_bank_account": None, "ifsc": None, "upi": None,
+        "name_at_bank": None, "account_type": None, "utr": None, "name_match_score": None, "name_match_result": None,
+        "processed_on": None, "penny_collected_on": None, "reused": False,
+        "payment": {"valid_until": "2026-12-23T07:14:40Z",
+                    "upi_link": "upi://pay?pa=yespay.cpisprod01@yesbankltd&pn=Cashfree&tn=BAV&am=1.00&cu=INR&tr=100173",
+                    "gpay": "tez://upi/pay?pa=yespay.cpisprod01@yesbankltd&am=1.00&cu=INR&tr=100173",
+                    "phonepe": "phonepe://pay?pa=yespay.cpisprod01@yesbankltd&am=1.00&cu=INR&tr=100173",
+                    "paytm": "paytmmp://pay?pa=yespay.cpisprod01@yesbankltd&am=1.00&cu=INR&tr=100173",
+                    "bhim": None, "url": None, "qr_code": "iVBORw0KGgoAAAANSUhEUgAA..."},
+    }}]})
+    success: bool = True
+    data: BankVerificationStartData
 
 
 class AdminBankVerificationUser(BaseModel):

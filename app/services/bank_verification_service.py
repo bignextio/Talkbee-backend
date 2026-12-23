@@ -1,12 +1,11 @@
 """Bank account verification through Cashfree Reverse Penny Drop (RPD): status only.
 
-Implements GET /verification/remitter/status ("Get Reverse Penny Drop Request
-Details", operationId VrsReversePennyDropFetchStatus). Creating an RPD request
-is a separate Cashfree API that is not implemented yet, so rows in
-bank_verifications have to be created by that flow first.
+Implements POST /verification/reverse-penny-drop (create; returns UPI payment
+links and a QR code valid for 10 minutes) and GET /verification/remitter/status
+(operationId VrsReversePennyDropFetchStatus).
 
-The status call is a read: it is retried on timeouts, network errors, 429 and
-5xx. Results only ever come from Cashfree, never from the client. Bank
+The create call is never retried. The status call is a read: it is retried on
+timeouts, network errors, 429 and 5xx. Results only ever come from Cashfree, never from the client. Bank
 account numbers are encrypted at rest and never logged; UPI IDs are never
 logged.
 """
@@ -32,6 +31,20 @@ from app.services.kyc_verification_service import BANK_ACCOUNT_CONTEXT, KycError
 logger = logging.getLogger(__name__)
 
 STATUS_PATH = "/remitter/status"
+CREATE_PATH = "/reverse-penny-drop"
+LINK_VALIDITY = timedelta(minutes=10)
+# Keep showing a link only while there is time left to pay.
+_LINK_MARGIN = timedelta(seconds=30)
+_LINK_SCHEMES = {
+    "upi_link": ("upi://",),
+    "gpay": ("tez://", "gpay://"),
+    "phonepe": ("phonepe://",),
+    "paytm": ("paytmmp://", "paytm://"),
+    "bhim": ("bhim://", "upi://"),
+    "url": ("https://",),
+}
+_BASE64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+_MAX_QR_CHARS = 200_000
 VERIFICATION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,50}$")
 REF_ID_RE = re.compile(r"^[0-9]{1,20}$")
 _TOKEN_RE = re.compile(r"^[A-Z0-9_]{1,40}$")
@@ -131,6 +144,180 @@ def map_status_error(error: CashfreeAPIError) -> KycError:
     if status == 429:
         return KycError(429, "verification.provider_rate_limited", retry_after=error.retry_after or 60)
     return KycError(502, "verification.provider_failed")
+
+
+def create_payload(record: BankVerification, *, name: str | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {"verification_id": record.verification_id}
+    if name:
+        payload["name"] = name[:100]
+    return payload
+
+
+async def create_rpd_request(client: CashfreeClient, payload: dict[str, Any]) -> dict[str, Any]:
+    """One create call, never retried: a retry could open a second payable link."""
+
+    response = await client.request("POST", CREATE_PATH, json=payload)
+    return response.data
+
+
+def map_create_error(error: CashfreeAPIError) -> KycError:
+    if error.http_status == 422 and error.code == "insufficient_balance":
+        logger.error("Cashfree RPD create failed: Secure ID balance is too low")
+        return KycError(503, "verification.provider_unavailable")
+    if error.http_status == 400 and error.code == "invalid_verification_id":
+        return KycError(409, "verification.in_progress")
+    if error.http_status is not None and error.http_status == 400:
+        logger.error("Cashfree rejected the RPD create request: code=%s", error.code)
+        return KycError(503, "verification.provider_unavailable")
+    return map_status_error(error)
+
+
+@dataclass(frozen=True)
+class RpdLinks:
+    ref_id: str | None
+    valid_until: datetime
+    links: dict[str, str]
+
+
+def _valid_until(value: Any, now: datetime) -> datetime:
+    """Cashfree documents "YYYY-MM-DD HH:MM:SS" (IST) and shows ISO 8601 too."""
+
+    text = _text(value, 40)
+    moment = None
+    if text:
+        try:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            moment = None
+    if moment is not None and moment.tzinfo is None:
+        moment = moment.replace(tzinfo=_IST)
+    fallback = now + LINK_VALIDITY
+    # Never trust a validity beyond Cashfree's documented 10 minutes.
+    return fallback if moment is None or moment > fallback + timedelta(minutes=1) else moment
+
+
+def parse_create(data: dict[str, Any], *, verification_id: str, now: datetime) -> RpdLinks:
+    if not isinstance(data, dict):
+        raise ValueError("Cashfree RPD create body is not an object")
+    echoed = _text(data.get("verification_id"), 50)
+    if echoed is not None and echoed != verification_id:
+        raise ValueError("Cashfree RPD create answered for another request")
+    links = {}
+    for key, schemes in _LINK_SCHEMES.items():
+        value = _text(data.get(key), 2048)
+        if value and value.startswith(schemes) and not any(c.isspace() for c in value):
+            links[key] = value
+    qr = data.get("qr_code")
+    if isinstance(qr, str):
+        qr = qr.strip().removeprefix("data:image/png;base64,")
+        if 0 < len(qr) <= _MAX_QR_CHARS and _BASE64_RE.fullmatch(qr) and qr.startswith("iVBORw0KGgo"):
+            links["qr_code"] = qr
+    if "upi_link" not in links and "qr_code" not in links:
+        raise ValueError("Cashfree RPD create returned no payment link")
+    ref = _text(data.get("ref_id"), 20)
+    return RpdLinks(
+        ref_id=ref if ref and REF_ID_RE.fullmatch(ref) else None,
+        valid_until=_valid_until(data.get("valid_upto"), now),
+        links=links,
+    )
+
+
+def latest_open(db: Session, user_id: uuid.UUID, *, lock: bool = False) -> BankVerification | None:
+    query = select(BankVerification).where(
+        BankVerification.user_id == user_id, BankVerification.status == "CREATED")
+    if lock:
+        query = query.with_for_update()
+    return db.scalar(query)
+
+
+def is_payable(record: BankVerification, now: datetime | None = None) -> bool:
+    now = now or utc_now()
+    return (
+        record.status == "CREATED"
+        and bool(record.payment_links)
+        and record.valid_until is not None
+        and record.valid_until - _LINK_MARGIN > now
+    )
+
+
+def supersede(db: Session, record_id: uuid.UUID) -> None:
+    """Close an unpaid request whose link has run out, so a new one can open."""
+
+    record = lock_for_refresh(db, record_id)
+    if record.status == "CREATED":
+        record.status = "EXPIRED"
+        record.error_code = "superseded"
+        record.payment_links = None
+    db.commit()
+
+
+def start_record(db: Session, *, user_id: uuid.UUID, environment: str) -> BankVerification:
+    """Insert the request before calling Cashfree. Raises IntegrityError if one is open."""
+
+    from app.services.kyc_verification_service import new_verification_id
+
+    record = BankVerification(user_id=user_id, verification_id=new_verification_id("rpd"),
+                              status="CREATED", environment=environment)
+    db.add(record)
+    db.commit()
+    return record
+
+
+def store_links(db: Session, *, record_id: uuid.UUID, links: RpdLinks) -> BankVerification:
+    record = lock_for_refresh(db, record_id)
+    if record.ref_id is None:
+        record.ref_id = links.ref_id
+    record.payment_links = links.links
+    record.valid_until = links.valid_until
+    record.error_code = None
+    db.commit()
+    return record
+
+
+def abandon(db: Session, *, record_id: uuid.UUID, code: str) -> None:
+    """The create call failed: nothing the host can pay. Never raises."""
+
+    try:
+        db.rollback()
+        record = db.get(BankVerification, record_id)
+        if record is not None and record.status == "CREATED":
+            record.status = "EXPIRED"
+            record.error_code = code[:64]
+            record.payment_links = None
+            db.commit()
+    except Exception:  # noqa: BLE001 - best effort only
+        db.rollback()
+        logger.exception("Could not close the failed RPD request")
+
+
+def verified_pan_name(db: Session, user_id: uuid.UUID) -> str | None:
+    from app.models.kyc_verification import PanVerification
+
+    return db.scalar(
+        select(PanVerification.registered_name)
+        .where(PanVerification.user_id == user_id, PanVerification.verification_status == "VERIFIED")
+        .order_by(PanVerification.verified_at.desc())
+        .limit(1)
+    )
+
+
+def latest_success(db: Session, user_id: uuid.UUID) -> BankVerification | None:
+    """The newest paid verification that names a UPI ID to pay out to."""
+
+    return db.scalar(
+        select(BankVerification)
+        .where(BankVerification.user_id == user_id, BankVerification.status == "SUCCESS",
+               BankVerification.upi.is_not(None), BankVerification.name_at_bank.is_not(None))
+        .order_by(func.coalesce(BankVerification.processed_on, BankVerification.updated_at).desc())
+        .limit(1)
+    )
+
+
+def latest_any(db: Session, user_id: uuid.UUID) -> BankVerification | None:
+    return db.scalar(
+        select(BankVerification).where(BankVerification.user_id == user_id)
+        .order_by(BankVerification.created_at.desc()).limit(1)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -278,6 +465,8 @@ def apply_status(
         record.ref_id = result.ref_id
     if result.status is not None:
         record.status = result.status
+        if result.status != "CREATED":
+            record.payment_links = None  # paid, failed or expired: nothing left to pay
     if result.reversal_status is not None:
         record.reversal_status = result.reversal_status
     if result.bank_account is not None:
@@ -322,6 +511,15 @@ def _badge(value: str | None, table: dict[str, tuple[str, str]]) -> dict[str, st
     return {"value": value, "label": label, "tone": tone}
 
 
+def _payment(record: BankVerification) -> dict[str, Any] | None:
+    """The links to pay Rs 1, only while they can still be used."""
+
+    if not is_payable(record):
+        return None
+    links = record.payment_links or {}
+    return {"valid_until": record.valid_until, **{key: links.get(key) for key in (*_LINK_SCHEMES, "qr_code")}}
+
+
 def bank_verification_data(record: BankVerification, *, refreshed: bool | None = None) -> dict[str, Any]:
     data = {
         "verification_id": record.verification_id,
@@ -344,6 +542,7 @@ def bank_verification_data(record: BankVerification, *, refreshed: bool | None =
         "last_checked_at": record.last_checked_at,
         "error_code": record.error_code,
         "is_final": is_final(record),
+        "payment": _payment(record),
         "created_at": record.created_at,
     }
     if refreshed is not None:

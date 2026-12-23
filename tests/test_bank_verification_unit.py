@@ -166,3 +166,52 @@ def test_badges_have_labels_and_tones():
         verification_id="rpd_1", status="SUCCESS", reversal_status="PENDING", environment="sandbox"))
     assert data["status_display"] == {"value": "SUCCESS", "label": "Verified", "tone": "success"}
     assert data["reversal_display"] == {"value": "PENDING", "label": "Refund pending", "tone": "warning"}
+
+
+QR = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+CREATE = {"verification_id": "rpd_1", "ref_id": 100173, "valid_upto": "2023-11-08 09:32:52",
+          "upi_link": "upi://pay?pa=yespay.cpisprod01@yesbankltd&pn=Cashfree&am=1.00&cu=INR&tr=100173",
+          "gpay": "tez://upi/pay?pa=x@y&am=1.00", "phonepe": "phonepe://pay?pa=x@y&am=1.00",
+          "paytm": "paytmmp://pay?pa=x@y&am=1.00", "bhim": "bhim://upi://pay?pa=x@y", "qr_code": QR}
+NOW = datetime(2023, 11, 8, 4, 0, tzinfo=timezone.utc)
+
+
+def test_create_response_keeps_only_known_links():
+    links = bank.parse_create({**CREATE, "gpay": "javascript:alert(1)", "url": "http://insecure.example"},
+                              verification_id="rpd_1", now=NOW)
+    assert links.ref_id == "100173"
+    assert set(links.links) == {"upi_link", "phonepe", "paytm", "bhim", "qr_code"}
+
+
+def test_create_validity_is_ist_and_never_beyond_ten_minutes():
+    links = bank.parse_create(CREATE, verification_id="rpd_1", now=datetime(2023, 11, 8, 3, 55, tzinfo=timezone.utc))
+    assert links.valid_until == datetime(2023, 11, 8, 4, 2, 52, tzinfo=timezone.utc)
+    far = bank.parse_create({**CREATE, "valid_upto": "2030-01-01 00:00:00"}, verification_id="rpd_1", now=NOW)
+    assert far.valid_until == NOW + bank.LINK_VALIDITY
+    missing = bank.parse_create({**CREATE, "valid_upto": None}, verification_id="rpd_1", now=NOW)
+    assert missing.valid_until == NOW + bank.LINK_VALIDITY
+
+
+@pytest.mark.parametrize("body", [
+    {**CREATE, "verification_id": "rpd_other"},
+    {"verification_id": "rpd_1", "qr_code": "not base64!"},
+    ["not", "an", "object"],
+])
+def test_unusable_create_responses_are_rejected(body):
+    with pytest.raises(ValueError):
+        bank.parse_create(body, verification_id="rpd_1", now=NOW)
+
+
+def test_create_is_sent_once_with_the_pan_name(config):
+    client, seen = _client(config, (500, {"code": "api_error"}))
+    record = BankVerification(verification_id="rpd_1")
+    with pytest.raises(CashfreeAPIError):
+        _run(bank.create_rpd_request(client, bank.create_payload(record, name="JOHN DOE")))
+    assert len(seen) == 1  # never retried
+    assert seen[0].method == "POST" and seen[0].url.path == "/verification/reverse-penny-drop"
+    assert seen[0].read() == b'{"verification_id":"rpd_1","name":"JOHN DOE"}'
+
+
+def test_low_balance_is_our_problem():
+    error = bank.map_create_error(CashfreeAPIError(422, "validation_error", "insufficient_balance"))
+    assert (error.status_code, error.message_key) == (503, "verification.provider_unavailable")

@@ -1,20 +1,36 @@
-# Bank account verification (Cashfree Reverse Penny Drop): status
+# Bank account verification (Cashfree Reverse Penny Drop)
 
-With Reverse Penny Drop (RPD), the host pays Rs 1 from their own bank app.
-Cashfree reports which account paid (account number, IFSC, holder name) and
-refunds the rupee. This document covers **reading and refreshing the status**
-of an RPD request.
+With Reverse Penny Drop (RPD), the host pays Rs 1 from their own UPI app.
+Cashfree reports which account paid (account number, IFSC, holder name, UPI
+ID) and refunds the rupee within 48 hours.
 
-> **Prerequisite not implemented:** creating the RPD request (Cashfree's
-> create API, which returns `ref_id` and the payment links / QR code) is not
-> part of this change. Until it exists, nothing writes rows to
-> `bank_verifications`, so these endpoints have nothing to show. RPD must
-> also be enabled on the Cashfree Secure ID account in production; the UPI
-> penny drop answered "service not enabled for this account".
+This replaces entering a UPI ID and name (UPI penny drop) in the app. A
+successful check that names a UPI ID becomes the host's **payout account**:
+payouts go to the UPI ID the Rs 1 was paid from, and the PAN name must match
+the account holder name. Hosts already verified by UPI ID stay verified.
 
-Source of truth: Cashfree's "Get Reverse Penny Drop Request Details"
-(`GET /verification/remitter/status`, operationId
-`VrsReversePennyDropFetchStatus`), checked on 2026-12-23.
+> **Cashfree must enable Reverse Penny Drop** on the production Secure ID
+> account. Cashfree lists it only for MCC 7322, 6012, 6211 and 6300 and not
+> for online gaming or e-commerce, so confirm eligibility with them first.
+
+Source of truth: Cashfree's "Create Reverse Penny Drop Request"
+(`POST /verification/reverse-penny-drop`) and "Get Reverse Penny Drop Request
+Details" (`GET /verification/remitter/status`), checked on 2026-12-23.
+
+## Flow
+
+1. App: `POST /api/v1/bank-verification` with `{"consent": true}`. The backend
+   records the request, then calls Cashfree once (never retried) with our
+   `verification_id` and the host's verified PAN name. The answer has
+   `payment`: UPI deep links (`upi_link`, `gpay`, `phonepe`, `paytm`, `bhim`),
+   a base64 PNG `qr_code` and `valid_until` (10 minutes). If a payable request
+   is already open it is returned with `reused: true`. An expired one is first
+   checked with Cashfree (in case it was paid at the last minute), then closed.
+2. The host pays Rs 1 in their UPI app.
+3. App polls `GET /api/v1/bank-verification/{id}/refresh` (every 5 s or
+   slower) until `is_final`, or `status` is no longer `CREATED`.
+4. On `SUCCESS` with a UPI ID and a name matching the PAN, `kyc_status`
+   becomes `VERIFIED` and `payout_account` (method `BANK_ACCOUNT`) is set.
 
 ## Pieces
 
@@ -33,6 +49,7 @@ host-only rule and the verification error messages.
 
 | Endpoint | Who | What |
 |---|---|---|
+| `POST /api/v1/bank-verification` | hosts | Start (or reuse) a request; returns the payment links. Counted in the KYC rate limit. |
 | `GET /api/v1/bank-verification/{verification_id}` | the host who owns it | Stored result. Does not call Cashfree. |
 | `GET /api/v1/bank-verification/{verification_id}/refresh` | the host who owns it | Calls Cashfree, stores and returns the result. Rate limited per user. |
 | `GET /api/v1/admin/bank-verifications` | `bank_verifications.read` (super admin, finance) | List, filter by `user_id` and `status`, paged. |

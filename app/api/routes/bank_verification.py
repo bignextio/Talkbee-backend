@@ -1,8 +1,9 @@
-"""Bank account verification status (Cashfree Reverse Penny Drop): /api/v1/bank-verification.
+"""Bank account verification (Cashfree Reverse Penny Drop): /api/v1/bank-verification.
 
-Hosts only, like the other payout verifications. A host can read only their
-own verifications; another user's ID answers 404. Refresh asks Cashfree for
-the current status and stores it; the client never supplies a status.
+The host pays Rs 1 from their UPI app; Cashfree reports the paying bank
+account and UPI ID, which becomes the payout account. Hosts only. A host
+can read only their own verifications; another user's ID answers 404.
+Statuses only come from Cashfree; the client never supplies one.
 """
 
 import logging
@@ -10,16 +11,22 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Path, Request
 from redis.exceptions import RedisError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.api.routes.kyc_verification import _rate_limit as kyc_rate_limit
 from app.api.routes.kyc_verification import get_current_host_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import LocalizedHTTPException
 from app.models.user import User
-from app.schemas.bank_verification import BankVerificationRefreshResponse, BankVerificationResponse
+from app.schemas.bank_verification import (
+    BankVerificationRefreshResponse,
+    BankVerificationResponse,
+    BankVerificationStartRequest,
+    BankVerificationStartResponse,
+)
 from app.schemas.kyc_verification import VerificationErrorResponse
 from app.services import bank_verification_service as bank
 from app.services.cashfree_client import CashfreeAPIError, CashfreeClient, CashfreeNotConfiguredError, get_cashfree_client
@@ -45,8 +52,9 @@ def _from_kyc(error: KycError) -> LocalizedHTTPException:
 def _responses(*codes: int) -> dict[int | str, dict[str, Any]]:
     text = {
         403: "Only hosts can verify a bank account for payouts.",
+        409: "A verification is already being created. Try again.",
         404: "No such verification for this account (also for another user's ID).",
-        422: "Malformed verification ID.",
+        422: "Malformed verification ID, or consent missing.",
         429: "Too many refreshes, or Cashfree is rate limiting. See Retry-After.",
         502: "Cashfree failed or answered unexpectedly; the stored status is unchanged.",
         503: "Not configured, Cashfree rejected our credentials or IP, or storage is unavailable.",
@@ -93,6 +101,92 @@ def _store(db: Session, record_id, result: bank.RpdStatus):
     except Exception:
         db.rollback()
         raise
+
+
+def _start(db: Session, *, user_id, environment: str):
+    try:
+        return bank.start_record(db, user_id=user_id, environment=environment)
+    except IntegrityError:
+        db.rollback()
+        raise KycError(409, "verification.in_progress") from None
+
+
+async def _refresh_open(db: Session, client: CashfreeClient, record):
+    """Ask Cashfree what happened to an unpaid request before replacing it."""
+
+    try:
+        body = await bank.fetch_rpd_status(client, verification_id=record.verification_id)
+    except CashfreeAPIError as error:
+        if error.http_status == 400 and error.code == "invalid_request":
+            return None  # Cashfree never created it: nothing to keep
+        raise _from_kyc(bank.map_status_error(error)) from None
+    try:
+        result = bank.parse_status(body)
+    except ValueError:
+        raise _error(502, "verification.provider_failed") from None
+    return await _db(_store, db, record.id, result)
+
+
+@router.post(
+    "",
+    response_model=BankVerificationStartResponse,
+    summary="Start Bank Verification",
+    description=(
+        "Creates a Cashfree Reverse Penny Drop request and returns how to pay Rs 1: UPI app deep "
+        "links and a QR code, valid for about 10 minutes. The Rs 1 is refunded by Cashfree. Then poll "
+        "GET /{verification_id}/refresh until is_final. If a payable request is already open it is "
+        "returned (reused true) instead of creating another. A successful verification with a UPI ID "
+        "becomes the host's payout account. Rate limited with the other KYC verifications."
+    ),
+    responses=_responses(409, 422, 429, 502, 503, 504),
+)
+async def start_bank_verification(
+    request: Request,
+    payload: BankVerificationStartRequest,
+    current_user: User = Depends(get_current_host_user),
+    db: Session = Depends(get_db),
+    client: CashfreeClient = Depends(get_cashfree_client),
+):
+    if payload.consent is not True:
+        raise _error(422, "verification.consent_required")
+    if not client.is_configured():
+        logger.error("Bank verification unavailable: Cashfree credentials are not configured")
+        raise _error(503, "verification.not_configured")
+    try:
+        get_crypto()
+    except KycError as exc:
+        raise _from_kyc(exc) from None
+
+    open_record = await _db(bank.latest_open, db, current_user.id)
+    if open_record is not None:
+        if bank.is_payable(open_record):
+            return {"success": True, "data": {**bank.bank_verification_data(open_record), "reused": True}}
+        refreshed = await _refresh_open(db, client, open_record)
+        if refreshed is not None and refreshed.status == "SUCCESS":
+            return {"success": True, "data": {**bank.bank_verification_data(refreshed), "reused": True}}
+        if refreshed is None or refreshed.status == "CREATED":
+            await _db(bank.supersede, db, open_record.id)
+
+    await kyc_rate_limit(request, "rpd", current_user)
+    record = await _db(_start, db, user_id=current_user.id, environment=client.environment)
+    record_id, verification_id = record.id, record.verification_id
+    name = await _db(bank.verified_pan_name, db, current_user.id)
+    try:
+        body = await bank.create_rpd_request(client, bank.create_payload(record, name=name))
+    except CashfreeNotConfiguredError:
+        await run_in_threadpool(bank.abandon, db, record_id=record_id, code="not_configured")
+        raise _error(503, "verification.not_configured") from None
+    except CashfreeAPIError as error:
+        await run_in_threadpool(bank.abandon, db, record_id=record_id, code=error.code)
+        raise _from_kyc(bank.map_create_error(error)) from None
+    try:
+        links = bank.parse_create(body, verification_id=verification_id, now=bank.utc_now())
+    except ValueError:
+        logger.error("Cashfree RPD create for %s returned an unusable body", verification_id)
+        await run_in_threadpool(bank.abandon, db, record_id=record_id, code="malformed_response")
+        raise _error(502, "verification.provider_failed") from None
+    record = await _db(bank.store_links, db, record_id=record_id, links=links)
+    return {"success": True, "data": {**bank.bank_verification_data(record), "reused": False}}
 
 
 @router.get(

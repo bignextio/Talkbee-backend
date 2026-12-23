@@ -1,16 +1,16 @@
 """Bank account verifications through Cashfree Reverse Penny Drop (RPD).
 
-The customer pays Rs 1 from their bank app; Cashfree reports the paying
-account and refunds the rupee. A row is created when the RPD request is
-created (POST, not implemented yet) and only ever updated from Cashfree's
-status API, never from client input.
+The host pays Rs 1 from their UPI app; Cashfree reports the paying bank
+account and UPI ID and refunds the rupee. A row is created with the RPD
+request and only ever updated from Cashfree, never from client input. A
+SUCCESS with a UPI ID is the host's payout account.
 """
 
 import uuid
 from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, LargeBinary, String, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -40,6 +40,9 @@ class BankVerification(Base):
         ),
         Index("ix_bank_verifications_user_created", "user_id", "created_at"),
         Index("ix_bank_verifications_status_created", "status", "created_at"),
+        # One payable request per user at a time.
+        Index("uq_bank_verifications_user_open", "user_id", unique=True,
+              postgresql_where=text("status = 'CREATED'")),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -64,6 +67,10 @@ class BankVerification(Base):
     added_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     processed_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     penny_collected_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Payment links from the create call: upi_link, gpay, phonepe, paytm, bhim,
+    # qr_code (base64 PNG), url. Valid until valid_until (10 minutes).
+    payment_links: Mapped[dict | None] = mapped_column(JSONB)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Code of the last failed status check (provider or unexpected response).
     error_code: Mapped[str | None] = mapped_column(String(64))
