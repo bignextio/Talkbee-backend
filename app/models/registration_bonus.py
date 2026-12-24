@@ -71,6 +71,10 @@ class BonusCampaign(Base):
     notification_message: Mapped[str] = mapped_column(String(500), nullable=False)
     recipients_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     coins_distributed: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    # Set for a campaign's sign-up bonus: managed from the marketing campaign.
+    marketing_campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("marketing_campaigns.id", name="fk_bonus_campaigns_marketing_campaign"), unique=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 

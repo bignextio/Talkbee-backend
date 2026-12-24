@@ -1,16 +1,28 @@
 # Referral link Worker
 
-Serves `https://emotalker.com/go/ref/<CODE>` and nothing else.
+Serves `https://emotalker.com/go/ref/<CODE>` and nothing else. `<CODE>` is a
+friend's ten-character code or a marketing campaign code (3-40 letters, digits,
+`-` or `_`).
 
 * Android: 302 to Google Play with
   `referrer=utm_source=referral&utm_medium=app_invite&referral_code=<CODE>`.
+  Campaign links carry their UTM tags, which replace the defaults and add
+  `utm_campaign` and `utm_content` (the print batch), e.g.
+  `/go/ref/TEACUP7K3Q?utm_source=qr_code&utm_medium=qr&utm_campaign=tea-cup&utm_content=batch-1`.
+  Malformed tags are dropped.
 * Other devices: 302 to `FALLBACK_URL` (default `https://emotalker.com/`).
 * Malformed codes: Play Store with no referrer (the app installs unattributed).
 * Each GET with a well-formed code sends a click to
-  `POST {API_BASE_URL}/api/v1/referrals/link-opened` in the background. The
+  `POST {API_BASE_URL}/api/v1/referrals/link-opened` in the background, with
+  the UTM tags and a visitor key: a SHA-256 of the client address, browser and
+  UTC day, used to estimate unique clicks. The raw address is never sent. The
   API ignores unknown codes. Tracking failures never affect the redirect.
 
 The Worker only checks the code's format. The API validates it at signup.
+
+**Deploy order:** deploy the API first. Older API versions refuse the new
+UTM and `visitor_key` fields, so clicks would stop being counted until the
+API is updated (redirects keep working either way).
 
 ## Test
 

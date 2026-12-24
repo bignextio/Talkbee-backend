@@ -1,5 +1,9 @@
 # Referral & Rewards program
 
+Marketing campaigns (QR codes, influencers and so on) have their own codes,
+rewards and rules: see `MARKETING_CAMPAIGNS.md`. This page covers friends'
+(organic) referrals, which campaigns never change.
+
 This builds on the original referral system (`docs/referrals-api.md`). Codes,
 tables, the wallet ledger and the old `/referrals/*` endpoints are unchanged.
 There is no second wallet: every reward is an ordinary `credit` row in
@@ -134,7 +138,7 @@ Permissions: `referrals.read` (super admin, finance) and `referrals.manage` (sup
 
 ## Analytics events (`referral_events`)
 
-`link_created` (once per user), `link_shared`, `link_opened` (Worker click),
+`link_created` (once per user), `link_shared`, `link_opened` (Worker click), `first_open` (campaign installs, once per install),
 `install_attributed` (install referrer at signup), `registration_completed`,
 `qualified`, `reward_credited`, `rejected`, `expired`. A click is never counted as an install.
 
@@ -148,7 +152,8 @@ and history the next time they open the app.
 ## Background jobs
 
 The offer worker (`python -m app.workers.offer_worker`) runs, every tick:
-first-purchase qualification, expiry of stale referrals and IP-hash purge.
+first-purchase qualification, campaign registration qualification, expiry
+of stale referrals and IP-hash purge.
 Call-based qualification runs in the billing worker as before.
 
 ## Environment

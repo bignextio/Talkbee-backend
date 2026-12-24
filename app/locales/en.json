@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "The invoice PDF is still being generated. Please try again later.",
     "invoice.pdf_missing": "The invoice PDF is missing from storage.",
     "invoice.storage_unavailable": "Invoices are temporarily unavailable. Please try again later.",
-    "invoice.download_disabled": "Invoice download is turned off on this server."
+    "invoice.download_disabled": "Invoice download is turned off on this server.",
+    "marketing.bonus_config_moved": "Campaign welcome bonuses are managed in Marketing Campaigns.",
+    "marketing_campaign.not_found": "Marketing campaign not found.",
+    "marketing_campaign.invalid": "Invalid campaign settings: {reason}",
+    "marketing_campaign.code_unavailable": "This campaign code cannot be used ({reason}).",
+    "marketing_campaign.slug_taken": "Another campaign already uses this slug.",
+    "marketing_campaign.archived": "Archived campaigns cannot be changed.",
+    "marketing_campaign.invalid_transition": "This action is not allowed now: {reason}",
+    "marketing_campaign.code_change_not_allowed": "Pause the campaign before changing its code.",
+    "marketing_campaign.batch_exists": "This campaign already has a batch with this utm_content.",
+    "marketing_campaign.batch_not_found": "Batch not found.",
+    "marketing_campaign.expense_not_found": "Expense not found.",
+    "marketing_campaign.expense_voided": "This expense has already been voided.",
+    "marketing_campaign.storage_unavailable": "Campaign data is temporarily unavailable. Please try again."
 }

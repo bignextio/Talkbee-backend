@@ -36,7 +36,7 @@ router = APIRouter(prefix="/api/v1/admin/referrals", tags=["Admin Referrals"])
 _READ = {401: {"description": "Admin authentication required."}, 403: {"description": "Missing referrals.read permission."}}
 _WRITE = {401: {"description": "Admin authentication required."}, 403: {"description": "Missing referrals.manage permission."}}
 _STATUSES = Literal["pending", "registered", "qualified", "rewarded", "rejected", "expired"]
-_SOURCES = Literal["install_referrer", "link", "manual", "signup"]
+_SOURCES = Literal["install_referrer", "link", "manual", "signup", "legacy_utm"]
 MAX_STATS_DAYS = 366
 
 
@@ -62,9 +62,11 @@ def _filters(
     source: _SOURCES | None = Query(None, description="How the referral was attributed."),
     date_from: datetime | None = Query(None, description="Created at or after (ISO 8601)."),
     date_to: datetime | None = Query(None, description="Created before (ISO 8601)."),
+    kind: Literal["organic", "campaign"] | None = Query(None, description="organic for friends' codes, campaign for marketing campaigns."),
+    campaign_id: UUID | None = Query(None, description="Only referrals from this marketing campaign."),
 ) -> dict:
     return {"search": search, "status": status, "flagged": flagged, "source": source,
-            "date_from": date_from, "date_to": date_to}
+            "date_from": date_from, "date_to": date_to, "kind": kind, "campaign_id": campaign_id}
 
 
 @router.get(
@@ -199,7 +201,8 @@ def export_referrals(
     content = admin_referral_service.export_referrals_csv(db, sort_by=sort_by, sort_order=sort_order, **filters)
     record_admin_write(
         db, admin_id=admin.id, action="referrals.export", target_type="referral_export",
-        after={k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in filters.items()} | {
+        after={k: (v.isoformat() if isinstance(v, datetime) else str(v) if isinstance(v, UUID) else v)
+               for k, v in filters.items()} | {
             "sort_by": sort_by, "sort_order": sort_order},
         ip_address=_ip(request),
     )

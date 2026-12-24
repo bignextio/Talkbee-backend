@@ -1,14 +1,21 @@
 // Referral share links: https://emotalker.com/go/ref/<CODE>
 //
-// Android visitors go to the Play Store with the code in the install
-// referrer, which the app reads once after install. Everyone else goes to the
-// website. The code is only format-checked here; the API decides whether it
-// is valid when the new account signs up, so nothing in the link is trusted.
+// <CODE> is a friend's ten-character code or a marketing campaign code
+// (3-40 letters, digits, "-" or "_"). Campaign links also carry UTM tags,
+// e.g. ?utm_source=qr_code&utm_medium=qr&utm_campaign=tea-cup&utm_content=batch-1.
+//
+// Android visitors go to the Play Store with the code and the UTM tags in the
+// install referrer, which the app reads once after install. Everyone else goes
+// to the website. The code is only format-checked here; the API decides
+// whether it is valid when the new account signs up, so nothing in the link
+// is trusted.
 //
 // Bound only to emotalker.com/go/ref/* so /app and other /go/* paths keep
 // their existing handlers.
 
-const CODE_RE = /^[A-Z0-9]{10}$/;
+const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,39}$/;
+const UTM_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content"];
 const DEFAULT_PACKAGE = "io.bignext.emotalker";
 const DEFAULT_FALLBACK = "https://emotalker.com/";
 
@@ -29,18 +36,45 @@ export function isAndroid(userAgent) {
   return /android/i.test(userAgent || "");
 }
 
-export function playStoreUrl(packageName, code) {
+/** Well-formed UTM tags from the link; anything else is dropped. */
+export function parseUtm(searchParams) {
+  const utm = {};
+  for (const key of UTM_KEYS) {
+    const value = (searchParams.get(key) || "").trim();
+    if (UTM_RE.test(value)) utm[key] = value;
+  }
+  return utm;
+}
+
+export function playStoreUrl(packageName, code, utm = {}) {
   const url = new URL("https://play.google.com/store/apps/details");
   url.searchParams.set("id", packageName);
   if (code) {
+    // Friends' links have no tags and keep the original referrer exactly.
     const referrer = new URLSearchParams({
-      utm_source: "referral",
-      utm_medium: "app_invite",
-      referral_code: code,
-    }).toString();
-    url.searchParams.set("referrer", referrer);
+      utm_source: utm.utm_source || "referral",
+      utm_medium: utm.utm_medium || "app_invite",
+    });
+    if (utm.utm_campaign) referrer.set("utm_campaign", utm.utm_campaign);
+    if (utm.utm_content) referrer.set("utm_content", utm.utm_content);
+    referrer.set("referral_code", code);
+    url.searchParams.set("referrer", referrer.toString());
   }
   return url.toString();
+}
+
+/**
+ * A per-visitor, per-day key for estimating unique clicks. A SHA-256 of the
+ * network address, browser and UTC day: the raw address never leaves the
+ * Worker, and the API hashes the key again with its own secret.
+ */
+export async function visitorKey(request, now = new Date()) {
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  if (!ip) return null;
+  const day = now.toISOString().slice(0, 10);
+  const data = new TextEncoder().encode(`${ip}|${request.headers.get("User-Agent") || ""}|${day}`);
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function redirect(location) {
@@ -56,15 +90,18 @@ function redirect(location) {
   });
 }
 
-async function recordClick(env, code) {
+async function recordClick(env, request, code, utm) {
   try {
+    const body = { referral_code: code, ...utm };
+    const visitor = await visitorKey(request);
+    if (visitor) body.visitor_key = visitor;
     const response = await fetch(new URL("/api/v1/referrals/link-opened", env.API_BASE_URL).toString(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Referral-Worker-Secret": env.REFERRAL_WORKER_SECRET,
       },
-      body: JSON.stringify({ referral_code: code }),
+      body: JSON.stringify(body),
     });
     if (!response.ok) console.warn(`link-opened returned ${response.status}`);
   } catch (error) {
@@ -80,15 +117,16 @@ export default {
     }
     const url = new URL(request.url);
     const code = parseCode(url.pathname);
+    const utm = code ? parseUtm(url.searchParams) : {};
     const packageName = env.PLAY_PACKAGE || DEFAULT_PACKAGE;
 
     if (code && request.method === "GET" && env.API_BASE_URL && env.REFERRAL_WORKER_SECRET) {
-      ctx.waitUntil(recordClick(env, code));
+      ctx.waitUntil(recordClick(env, request, code, utm));
     }
 
     if (isAndroid(request.headers.get("User-Agent"))) {
       // An unknown or malformed code still installs the app, just unattributed.
-      return redirect(playStoreUrl(packageName, code));
+      return redirect(playStoreUrl(packageName, code, utm));
     }
     return redirect(env.FALLBACK_URL || DEFAULT_FALLBACK);
   },

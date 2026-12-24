@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "ഇൻവോയ്സ് PDF ഇപ്പോഴും തയ്യാറാക്കുകയാണ്. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
     "invoice.pdf_missing": "ഇൻവോയ്സ് PDF സ്റ്റോറേജിൽ കാണുന്നില്ല.",
     "invoice.storage_unavailable": "ഇൻവോയ്സുകൾ ഇപ്പോൾ ലഭ്യമല്ല. പിന്നീട് വീണ്ടും ശ്രമിക്കുക.",
-    "invoice.download_disabled": "ഈ സെർവറിൽ ഇൻവോയ്സ് ഡൗൺലോഡ് ഓഫാണ്."
+    "invoice.download_disabled": "ഈ സെർവറിൽ ഇൻവോയ്സ് ഡൗൺലോഡ് ഓഫാണ്.",
+    "marketing.bonus_config_moved": "ക്യാമ്പെയ്ൻ സ്വാഗത ബോണസുകൾ ഇപ്പോൾ മാർക്കറ്റിംഗ് ക്യാമ്പെയ്‌നുകളിലാണ് നിയന്ത്രിക്കുന്നത്.",
+    "marketing_campaign.not_found": "മാർക്കറ്റിംഗ് ക്യാമ്പെയ്ൻ കണ്ടെത്തിയില്ല.",
+    "marketing_campaign.invalid": "അസാധുവായ ക്യാമ്പെയ്ൻ ക്രമീകരണങ്ങൾ: {reason}",
+    "marketing_campaign.code_unavailable": "ഈ ക്യാമ്പെയ്ൻ കോഡ് ഉപയോഗിക്കാൻ കഴിയില്ല ({reason}).",
+    "marketing_campaign.slug_taken": "ഈ സ്ലഗ് മറ്റൊരു ക്യാമ്പെയ്ൻ ഇതിനകം ഉപയോഗിക്കുന്നു.",
+    "marketing_campaign.archived": "ആർക്കൈവ് ചെയ്ത ക്യാമ്പെയ്‌നുകൾ മാറ്റാൻ കഴിയില്ല.",
+    "marketing_campaign.invalid_transition": "ഈ പ്രവർത്തനം ഇപ്പോൾ അനുവദനീയമല്ല: {reason}",
+    "marketing_campaign.code_change_not_allowed": "കോഡ് മാറ്റുന്നതിന് മുമ്പ് ക്യാമ്പെയ്ൻ താൽക്കാലികമായി നിർത്തുക.",
+    "marketing_campaign.batch_exists": "ഈ utm_content ഉള്ള ഒരു ബാച്ച് ഈ ക്യാമ്പെയ്‌നിൽ ഇതിനകം ഉണ്ട്.",
+    "marketing_campaign.batch_not_found": "ബാച്ച് കണ്ടെത്തിയില്ല.",
+    "marketing_campaign.expense_not_found": "ചെലവ് കണ്ടെത്തിയില്ല.",
+    "marketing_campaign.expense_voided": "ഈ ചെലവ് ഇതിനകം അസാധുവാക്കിയിട്ടുണ്ട്.",
+    "marketing_campaign.storage_unavailable": "ക്യാമ്പെയ്ൻ ഡാറ്റ താൽക്കാലികമായി ലഭ്യമല്ല. ദയവായി വീണ്ടും ശ്രമിക്കുക."
 }

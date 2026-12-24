@@ -29,6 +29,7 @@ from app.models.admin_audit_log import AdminAuditLog
 from app.models.admin_user import AdminUser
 from app.models.coin_package import CoinPackage
 from app.models.coin_purchase import CoinPurchase
+from app.models.marketing_campaign import MarketingCampaign
 from app.models.registration_bonus import BonusCampaign, BonusGrant, UserSignupAttribution
 from app.models.wallet import Wallet
 from app.models.wallet_transaction import WalletTransaction
@@ -540,32 +541,39 @@ def test_failed_registration_never_creates_bonus(env, monkeypatch):
 
 
 # 12. Admin configuration and analytics.
-def test_admin_creates_and_updates_campaigns_with_audit(env):
+def test_admin_bonus_config_edits_default_and_retires_campaign_bonuses(env):
     admin = env.as_admin()
     code = f"TEA{uuid4().hex[:6].upper()}"
 
+    # Campaign bonuses are created with their marketing campaign now.
     created = env.client.post(CONFIG, json={
         "campaign_code": code.lower(), "name": "Tea Glass", "bonus_coins": 100, "validity_days": 30,
-        "max_recipients": 10000, "description": "Welcome to EmoTalker",
-        "notification_message": "Congratulations! You received {coins} free coins.",
+        "description": "Welcome to EmoTalker", "notification_message": "Congratulations! You received {coins} free coins.",
     })
-    assert created.status_code == 201, created.text
-    data = created.json()
-    assert (data["campaign_code"], data["status"], data["remaining_recipients"]) == (code, "ACTIVE", 10000)
-    duplicate = env.client.post(CONFIG, json={**{k: data[k] for k in (
-        "campaign_code", "name", "bonus_coins", "description", "notification_message")}})
-    assert duplicate.status_code == 409
+    assert created.status_code == 409, created.text
+    assert env.db.scalar(select(BonusCampaign).where(BonusCampaign.campaign_code == code)) is None
 
-    patched = env.client.patch(f"{CONFIG}/{data['id']}", json={"enabled": False, "bonus_coins": 150, "max_recipients": None})
+    patched = env.client.patch(f"{CONFIG}/{env.default.id}", json={"enabled": True, "bonus_coins": 150, "max_recipients": None})
     assert patched.status_code == 200, patched.text
-    assert (patched.json()["status"], patched.json()["bonus_coins"], patched.json()["max_recipients"]) == ("DISABLED", 150, None)
-    assert env.client.patch(f"{CONFIG}/{data['id']}", json={"enabled": None}).status_code == 422
+    assert (patched.json()["status"], patched.json()["bonus_coins"], patched.json()["max_recipients"]) == ("ACTIVE", 150, None)
+    assert env.client.patch(f"{CONFIG}/{env.default.id}", json={"enabled": None}).status_code == 422
     assert env.client.patch(f"{CONFIG}/{uuid4()}", json={"enabled": True}).status_code == 404
+
+    # A bonus that belongs to a marketing campaign is edited with the campaign.
+    linked = env.campaign(code=code)
+    marketing = MarketingCampaign(name="Tea Glass", slug=f"tea-{uuid4().hex[:8]}")
+    env.db.add(marketing)
+    env.db.flush()
+    linked.marketing_campaign_id = marketing.id
+    env.db.flush()
+    assert env.client.patch(f"{CONFIG}/{linked.id}", json={"bonus_coins": 1}).status_code == 409
+    env.db.refresh(linked)
+    assert linked.bonus_coins == 100
 
     listed = env.client.get(CONFIG).json()["items"]
     assert listed[0]["is_default"] is True and code in {item["campaign_code"] for item in listed}
     actions = env.db.scalars(select(AdminAuditLog.action).where(AdminAuditLog.admin_id == admin.id)).all()
-    assert sorted(actions) == ["marketing.bonus_config.create", "marketing.bonus_config.update"]
+    assert actions == ["marketing.bonus_config.update"]
 
 
 def test_admin_marketing_requires_permission(env):

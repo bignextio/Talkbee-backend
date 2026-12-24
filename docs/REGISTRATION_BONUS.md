@@ -84,8 +84,8 @@ Permissions: `marketing.read` (super admin, finance) and `marketing.manage`
 | --- | --- | --- |
 | POST | `/api/v1/auth/google` | Optional `campaign_code`, `app_version`; response `registration_bonus` |
 | GET | `/api/v1/admin/marketing/bonus-config` | Default and campaigns with status and remaining allocation |
-| POST | `/api/v1/admin/marketing/bonus-config` | Create a campaign bonus |
-| PATCH | `/api/v1/admin/marketing/bonus-config/{id}` | Change a campaign or the default |
+| POST | `/api/v1/admin/marketing/bonus-config` | Retired: always 409. Campaign bonuses belong to marketing campaigns |
+| PATCH | `/api/v1/admin/marketing/bonus-config/{id}` | Change the default; 409 for a bonus that belongs to a marketing campaign |
 | GET | `/api/v1/admin/marketing/bonus-analytics` | Totals, per campaign, per UTC day |
 | GET | `/api/v1/admin/marketing/campaigns/{id}/bonus-analytics` | One configuration |
 | GET | `/api/v1/wallet` | Adds `promo_balance_coins`, `purchased_balance_coins`, `promo_expires_at` |
@@ -108,8 +108,10 @@ by the time the bonus was credited (`date_from`, `date_to`):
 
 * Migration `20261221_0003` adds the tables and columns, and seeds the
   disabled global default. It adds no new environment variables.
-* To start a campaign: create it with POST, then point the QR code at the
-  Play Store link with `utm_campaign=<code>`.
+* To start a campaign: create a marketing campaign with a sign-up bonus
+  (`MARKETING_CAMPAIGNS.md`) and print its link. Migration `20261224_0001`
+  moved existing code-specific bonuses into marketing campaigns; their
+  `utm_campaign` codes keep working.
 * To stop all bonuses at once: disable the default and every campaign.
 * Fraud: bonus coins spent on calls become real host earnings. Keep
   `max_recipients` and `max_total_coins` on every campaign, and watch

@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "ఇన్‌వాయిస్ PDF ఇంకా తయారవుతోంది. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
     "invoice.pdf_missing": "ఇన్‌వాయిస్ PDF నిల్వలో లేదు.",
     "invoice.storage_unavailable": "ఇన్‌వాయిస్‌లు ప్రస్తుతం అందుబాటులో లేవు. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి.",
-    "invoice.download_disabled": "ఈ సర్వర్‌లో ఇన్‌వాయిస్ డౌన్‌లోడ్ ఆఫ్‌లో ఉంది."
+    "invoice.download_disabled": "ఈ సర్వర్‌లో ఇన్‌వాయిస్ డౌన్‌లోడ్ ఆఫ్‌లో ఉంది.",
+    "marketing.bonus_config_moved": "క్యాంపెయిన్ స్వాగత బోనస్‌లు ఇప్పుడు మార్కెటింగ్ క్యాంపెయిన్‌లలో నిర్వహించబడతాయి.",
+    "marketing_campaign.not_found": "మార్కెటింగ్ క్యాంపెయిన్ కనుగొనబడలేదు.",
+    "marketing_campaign.invalid": "చెల్లని క్యాంపెయిన్ సెట్టింగ్‌లు: {reason}",
+    "marketing_campaign.code_unavailable": "ఈ క్యాంపెయిన్ కోడ్‌ను ఉపయోగించలేరు ({reason}).",
+    "marketing_campaign.slug_taken": "ఈ స్లగ్‌ను ఇప్పటికే మరో క్యాంపెయిన్ ఉపయోగిస్తోంది.",
+    "marketing_campaign.archived": "ఆర్కైవ్ చేసిన క్యాంపెయిన్‌లను మార్చలేరు.",
+    "marketing_campaign.invalid_transition": "ఈ చర్యకు ఇప్పుడు అనుమతి లేదు: {reason}",
+    "marketing_campaign.code_change_not_allowed": "కోడ్ మార్చే ముందు క్యాంపెయిన్‌ను పాజ్ చేయండి.",
+    "marketing_campaign.batch_exists": "ఈ utm_content ఉన్న బ్యాచ్ ఈ క్యాంపెయిన్‌లో ఇప్పటికే ఉంది.",
+    "marketing_campaign.batch_not_found": "బ్యాచ్ కనుగొనబడలేదు.",
+    "marketing_campaign.expense_not_found": "ఖర్చు కనుగొనబడలేదు.",
+    "marketing_campaign.expense_voided": "ఈ ఖర్చు ఇప్పటికే రద్దు చేయబడింది.",
+    "marketing_campaign.storage_unavailable": "క్యాంపెయిన్ డేటా తాత్కాలికంగా అందుబాటులో లేదు. దయచేసి మళ్లీ ప్రయత్నించండి."
 }

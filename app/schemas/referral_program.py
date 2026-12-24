@@ -117,9 +117,46 @@ class ReferralShareEventRequest(BaseModel):
     channel: ShareChannel = Field(description="Where the user shared their link: whatsapp, copy, system_share or other.")
 
 
+_UTM_DESCRIPTION = "Optional UTM tag from the opened link. Treated as a label only; malformed values are ignored."
+
+
 class ReferralLinkOpenedRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{"referral_code": "A1B2C3D4E5"}]})
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [
+        {"referral_code": "A1B2C3D4E5"},
+        {"referral_code": "TEACUP2027", "utm_source": "qr", "utm_medium": "offline", "utm_campaign": "tea-cup",
+         "utm_content": "chennai-batch-1", "visitor_key": "<hashed visitor key>"},
+    ]})
     referral_code: str = Field(max_length=64, description="Code from the opened /go/ref/<code> link, as typed in the URL.")
+    utm_source: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_medium: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_campaign: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_content: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    visitor_key: str | None = Field(
+        default=None, max_length=128,
+        description="Opaque per-visitor key computed by the Worker (a hash, never a raw IP). Hashed again before storage.",
+    )
+
+    def utm(self) -> dict:
+        return {key: getattr(self, key) for key in ("utm_source", "utm_medium", "utm_campaign", "utm_content")}
+
+
+class ReferralFirstOpenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [
+        {"referral_code": "TEACUP2027", "install_id": "6f1c0e8a-1d2b-4c3d-9e8f-0a1b2c3d4e5f",
+         "utm_source": "qr", "utm_medium": "offline", "utm_campaign": "tea-cup", "utm_content": "chennai-batch-1"},
+    ]})
+    referral_code: str = Field(max_length=64, description="Campaign code read from the Play install referrer.")
+    install_id: str = Field(
+        min_length=8, max_length=128,
+        description="Random id the app creates once per install. Hashed before storage; counts the install once.",
+    )
+    utm_source: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_medium: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_campaign: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+    utm_content: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
+
+    def utm(self) -> dict:
+        return {key: getattr(self, key) for key in ("utm_source", "utm_medium", "utm_campaign", "utm_content")}
 
 
 class ReferralAckResponse(BaseModel):
@@ -203,10 +240,19 @@ class AdminReferralParty(BaseModel):
 
 class AdminReferralItem(BaseModel):
     id: UUID
-    referral_code: str
+    kind: Literal["organic", "campaign"] = Field(description="organic for a friend's code, campaign for a marketing campaign code.")
+    referral_code: str = Field(description="The friend's code, or the campaign code that was used.")
     status: ReferralStatus
-    referrer: AdminReferralParty
+    referrer: AdminReferralParty | None = Field(
+        description="Who earns the referrer reward: the friend, or the campaign's beneficiary. Null when the campaign rewards only the new user.",
+    )
     referred: AdminReferralParty
+    campaign_id: UUID | None = None
+    campaign_name: str | None = None
+    campaign_batch_id: UUID | None = None
+    snapshot_referrer_coins: int | None = Field(default=None, description="Campaign referrals: referrer coins fixed at sign-up.")
+    snapshot_friend_coins: int | None = Field(default=None, description="Campaign referrals: new-user coins fixed at sign-up.")
+    snapshot_qualification_event: str | None = Field(default=None, description="Campaign referrals: qualification rule fixed at sign-up.")
     attribution_source: str | None
     attribution_campaign: str | None
     flagged: bool
@@ -222,7 +268,9 @@ class AdminReferralItem(BaseModel):
 
 
 _ITEM_EXAMPLE = {
-    "id": "11111111-1111-4111-8111-111111111111", "referral_code": "A1B2C3D4E5", "status": "qualified",
+    "id": "11111111-1111-4111-8111-111111111111", "kind": "organic", "referral_code": "A1B2C3D4E5", "status": "qualified",
+    "campaign_id": None, "campaign_name": None, "campaign_batch_id": None, "snapshot_referrer_coins": None,
+    "snapshot_friend_coins": None, "snapshot_qualification_event": None,
     "referrer": {"user_id": "22222222-2222-4222-8222-222222222222", "name": "Ravi K", "email": "ravi@example.com"},
     "referred": {"user_id": "33333333-3333-4333-8333-333333333333", "name": "Asha M", "email": "asha@example.com"},
     "attribution_source": "install_referrer", "attribution_campaign": None, "flagged": True,
@@ -261,6 +309,7 @@ class AdminReferralDetail(AdminReferralItem):
                                                      "created_at": "2026-12-01T10:00:00Z"}],
         "reviewed_by_admin_id": None, "reviewed_at": None,
     }]})
+    rules_snapshot: dict | None = Field(default=None, description="Campaign referrals: every rule and amount fixed at sign-up.")
     rewards: list[AdminReferralReward]
     events: list[AdminReferralEvent]
     reviewed_by_admin_id: UUID | None

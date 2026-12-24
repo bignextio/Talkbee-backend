@@ -28,13 +28,23 @@ class Referral(Base):
     __table_args__ = (
         UniqueConstraint("referred_user_id", name="uq_referrals_referred_user"),
         CheckConstraint("referrer_user_id <> referred_user_id", name="ck_referrals_not_self"),
+        # Organic referrals belong to a user's code; campaign referrals to a
+        # campaign code, with the rules that applied when they were accepted.
+        CheckConstraint(
+            "(campaign_id IS NULL AND referral_code IS NOT NULL AND referrer_user_id IS NOT NULL"
+            " AND campaign_code_id IS NULL AND rules_snapshot IS NULL)"
+            " OR (campaign_id IS NOT NULL AND referral_code IS NULL AND campaign_code_id IS NOT NULL"
+            " AND rules_snapshot IS NOT NULL)",
+            name="ck_referrals_kind",
+        ),
         CheckConstraint("status IN ('pending','registered','qualified','rewarded','rejected','expired')", name="ck_referrals_status"),
         CheckConstraint(
-            "attribution_source IS NULL OR attribution_source IN ('install_referrer','link','manual','signup')",
+            "attribution_source IS NULL OR attribution_source IN ('install_referrer','link','manual','signup','legacy_utm')",
             name="ck_referrals_attribution_source",
         ),
         Index("ix_referrals_referrer_created", "referrer_user_id", "created_at"),
         Index("ix_referrals_status_created", "status", "created_at"),
+        Index("ix_referrals_campaign_created", "campaign_id", "created_at", postgresql_where=text("campaign_id IS NOT NULL")),
         Index("ix_referrals_ip_created", "ip_hash", "created_at", postgresql_where=text("ip_hash IS NOT NULL")),
         Index(
             "uq_referrals_referred_identity", "referred_identity_hash", unique=True,
@@ -42,9 +52,17 @@ class Referral(Base):
         ),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
-    referrer_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    # The user who earns the referrer reward: the code owner for organic
+    # referrals, the campaign beneficiary (or nobody) for campaign referrals.
+    referrer_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     referred_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
-    referral_code: Mapped[str] = mapped_column(String(10), ForeignKey("referral_codes.referral_code"), nullable=False)
+    # Organic referrals only; campaign referrals use campaign_code_id.
+    referral_code: Mapped[str | None] = mapped_column(String(10), ForeignKey("referral_codes.referral_code"))
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("marketing_campaigns.id", name="fk_referrals_campaign"))
+    campaign_code_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("marketing_campaign_codes.id", name="fk_referrals_campaign_code"))
+    campaign_batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("marketing_campaign_batches.id", name="fk_referrals_campaign_batch"))
+    # Campaign rewards and qualification as they were when accepted.
+    rules_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="registered", server_default=text("'registered'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     qualified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -104,7 +122,7 @@ class ReferralSettings(Base):
 
 
 REFERRAL_EVENT_TYPES = (
-    "link_created", "link_shared", "link_opened", "install_attributed",
+    "link_created", "link_shared", "link_opened", "first_open", "install_attributed",
     "registration_completed", "qualified", "reward_credited", "rejected", "expired",
 )
 
@@ -124,13 +142,28 @@ class ReferralEvent(Base):
             "uq_referral_events_link_created_user", "user_id", unique=True,
             postgresql_where=text("event_type = 'link_created'"),
         ),
+        # An install's first open counts once, however often the app starts.
+        Index(
+            "uq_referral_events_first_open_visitor", "visitor_hash", unique=True,
+            postgresql_where=text("event_type = 'first_open'"),
+        ),
+        Index("ix_referral_events_campaign_type_created", "campaign_id", "event_type", "created_at",
+              postgresql_where=text("campaign_id IS NOT NULL")),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
     event_type: Mapped[str] = mapped_column(String(30), nullable=False)
-    referral_code: Mapped[str | None] = mapped_column(String(10))
+    referral_code: Mapped[str | None] = mapped_column(String(40))
     referral_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("referrals.id"))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     channel: Mapped[str | None] = mapped_column(String(30))
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("marketing_campaigns.id", name="fk_referral_events_campaign"))
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("marketing_campaign_batches.id", name="fk_referral_events_batch"))
+    utm_source: Mapped[str | None] = mapped_column(String(100))
+    utm_medium: Mapped[str | None] = mapped_column(String(100))
+    utm_campaign: Mapped[str | None] = mapped_column(String(100))
+    utm_content: Mapped[str | None] = mapped_column(String(100))
+    # Keyed hash of a click's visitor or an app install; never a raw value.
+    visitor_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
