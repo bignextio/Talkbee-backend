@@ -25,6 +25,7 @@ from app.schemas.account import AccountResponse, AccountHost
 from app.schemas.referral import ReferralCodeRequest
 from app.core.client_ip import client_ip
 from app.core.config import settings as app_settings
+from app.services import marketing_campaign_service
 from app.services.referral_service import attribute_signup, claim_referral
 from app.services.registration_bonus_service import (
     process_registration_bonus,
@@ -94,6 +95,23 @@ class GoogleLoginRequest(BaseModel):
             "never fails sign-in. Ignored when referral_code is also sent."
         ),
     )
+
+    install_id: str | None = Field(
+        default=None, min_length=8, max_length=128,
+        description="Optional random id the app creates once per install; links sign-in to the install's first open.",
+    )
+    install_utm_source: str | None = Field(default=None, max_length=200, description="Optional utm_source from the Play install referrer.")
+    install_utm_medium: str | None = Field(default=None, max_length=200, description="Optional utm_medium from the Play install referrer.")
+    install_utm_content: str | None = Field(
+        default=None, max_length=200,
+        description="Optional utm_content from the Play install referrer; identifies a campaign's print batch.",
+    )
+
+    def install_utm(self) -> dict:
+        return {
+            "utm_source": self.install_utm_source, "utm_medium": self.install_utm_medium,
+            "utm_campaign": self.campaign_code, "utm_content": self.install_utm_content,
+        }
 
     @field_validator("referral_code")
     @classmethod
@@ -653,6 +671,7 @@ def google_login(
         if getattr(user, "blocked_at", None) is not None:
             raise HTTPException(status_code=403, detail="This account is blocked.")
 
+        legacy_code = None
         if request.referral_code is not None:
             if not is_new_user:
                 raise LocalizedHTTPException(
@@ -676,15 +695,36 @@ def google_login(
                 source="install_referrer",
                 campaign=request.campaign_code,
                 ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
+                utm=request.install_utm(),
+                install_id=request.install_id,
+            )
+        elif is_new_user and (legacy_code := marketing_campaign_service.find_code(db, request.campaign_code)
+                              or marketing_campaign_service.code_for_utm_campaign(db, request.campaign_code)):
+            # Older posters carried the campaign only as utm_campaign (e.g. TEA2027),
+            # and older app builds drop campaign codes that are not ten characters.
+            attribute_signup(
+                db,
+                user.id,
+                legacy_code.code,
+                source="legacy_utm",
+                campaign=request.campaign_code,
+                ip=client_ip(http_request, app_settings.account_deletion_trusted_proxies),
+                utm=request.install_utm(),
+                install_id=request.install_id,
             )
 
         now = datetime.now(timezone.utc)
         if is_new_user:
+            # A campaign code's own welcome bonus wins over the utm_campaign tag.
+            bonus_code = marketing_campaign_service.bonus_code_for(
+                db, request.referral_code or request.install_referral_code
+                or (legacy_code.code if legacy_code else None),
+            ) or request.campaign_code
             # Committed with the account; the bonus itself runs afterwards.
             record_signup_attribution(
                 db,
                 user,
-                campaign_code=request.campaign_code,
+                campaign_code=bonus_code,
                 app_version=request.app_version,
                 registered_at=now,
             )

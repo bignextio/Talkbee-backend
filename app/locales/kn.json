@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "ಇನ್‌ವಾಯ್ಸ್ PDF ಇನ್ನೂ ತಯಾರಾಗುತ್ತಿದೆ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     "invoice.pdf_missing": "ಇನ್‌ವಾಯ್ಸ್ PDF ಸಂಗ್ರಹಣೆಯಲ್ಲಿ ಇಲ್ಲ.",
     "invoice.storage_unavailable": "ಇನ್‌ವಾಯ್ಸ್‌ಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-    "invoice.download_disabled": "ಈ ಸರ್ವರ್‌ನಲ್ಲಿ ಇನ್‌ವಾಯ್ಸ್ ಡೌನ್‌ಲೋಡ್ ಆಫ್ ಆಗಿದೆ."
+    "invoice.download_disabled": "ಈ ಸರ್ವರ್‌ನಲ್ಲಿ ಇನ್‌ವಾಯ್ಸ್ ಡೌನ್‌ಲೋಡ್ ಆಫ್ ಆಗಿದೆ.",
+    "marketing.bonus_config_moved": "ಕ್ಯಾಂಪೇನ್ ಸ್ವಾಗತ ಬೋನಸ್‌ಗಳನ್ನು ಈಗ ಮಾರ್ಕೆಟಿಂಗ್ ಕ್ಯಾಂಪೇನ್‌ಗಳಲ್ಲಿ ನಿರ್ವಹಿಸಲಾಗುತ್ತದೆ.",
+    "marketing_campaign.not_found": "ಮಾರ್ಕೆಟಿಂಗ್ ಕ್ಯಾಂಪೇನ್ ಕಂಡುಬಂದಿಲ್ಲ.",
+    "marketing_campaign.invalid": "ಅಮಾನ್ಯ ಕ್ಯಾಂಪೇನ್ ಸೆಟ್ಟಿಂಗ್‌ಗಳು: {reason}",
+    "marketing_campaign.code_unavailable": "ಈ ಕ್ಯಾಂಪೇನ್ ಕೋಡ್ ಬಳಸಲು ಸಾಧ್ಯವಿಲ್ಲ ({reason}).",
+    "marketing_campaign.slug_taken": "ಈ ಸ್ಲಗ್ ಅನ್ನು ಈಗಾಗಲೇ ಇನ್ನೊಂದು ಕ್ಯಾಂಪೇನ್ ಬಳಸುತ್ತಿದೆ.",
+    "marketing_campaign.archived": "ಆರ್ಕೈವ್ ಮಾಡಿದ ಕ್ಯಾಂಪೇನ್‌ಗಳನ್ನು ಬದಲಾಯಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+    "marketing_campaign.invalid_transition": "ಈ ಕ್ರಿಯೆಗೆ ಈಗ ಅನುಮತಿ ಇಲ್ಲ: {reason}",
+    "marketing_campaign.code_change_not_allowed": "ಕೋಡ್ ಬದಲಾಯಿಸುವ ಮೊದಲು ಕ್ಯಾಂಪೇನ್ ಅನ್ನು ವಿರಾಮಗೊಳಿಸಿ.",
+    "marketing_campaign.batch_exists": "ಈ ಕ್ಯಾಂಪೇನ್‌ನಲ್ಲಿ ಈ utm_content ಇರುವ ಬ್ಯಾಚ್ ಈಗಾಗಲೇ ಇದೆ.",
+    "marketing_campaign.batch_not_found": "ಬ್ಯಾಚ್ ಕಂಡುಬಂದಿಲ್ಲ.",
+    "marketing_campaign.expense_not_found": "ವೆಚ್ಚ ಕಂಡುಬಂದಿಲ್ಲ.",
+    "marketing_campaign.expense_voided": "ಈ ವೆಚ್ಚವನ್ನು ಈಗಾಗಲೇ ರದ್ದುಗೊಳಿಸಲಾಗಿದೆ.",
+    "marketing_campaign.storage_unavailable": "ಕ್ಯಾಂಪೇನ್ ಡೇಟಾ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
 }

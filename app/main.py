@@ -51,6 +51,7 @@ from app.api.routes.devices import router as devices_router
 from app.api.routes.referrals import router as referrals_router
 from app.api.routes.referrals_v1 import router as referrals_v1_router
 from app.api.routes.admin_referrals import router as admin_referrals_router
+from app.api.routes.admin_marketing_campaigns import router as admin_marketing_campaigns_router
 from app.api.routes.account_deletion import router as account_deletion_router
 from app.api.routes.account_deletion_web import (
     PREFIX as ACCOUNT_DELETION_WEB_PREFIX,
@@ -162,6 +163,7 @@ app = FastAPI(
         {"name": "Wallet Offers", "description": "Personalized coin package offers for the authenticated user: list, track, dismiss and buy through the Razorpay purchase flow."},
         {"name": "Admin Offers", "description": "Personalized offer analytics, engine settings, rule configuration and campaigns. Requires admin offer permissions."},
         {"name": "Admin Marketing", "description": "Registration bonus coins: global default and campaign configuration, and bonus analytics. Requires marketing permissions."},
+        {"name": "Admin Marketing Campaigns", "description": "Marketing referral campaigns (QR, influencer, social, college, affiliate, offline): codes, links, print batches, independent rewards and qualification, fraud limits, expenses, analytics and CSV export. Requires marketing permissions."},
         {"name": "Admin Referrals", "description": "Referral Management: program settings, funnel statistics, referral search, CSV export, and approval or rejection of referrals held for review. Requires referrals permissions."},
         {"name": "Admin KYC", "description": "Host identity documents kept from DigiLocker PAN verification. Requires kyc_documents.read; every download is audited."},
         {"name": "Pricing", "description": "Global per-minute call prices in coins and rupees; hosts also see their share."},
@@ -318,6 +320,7 @@ app.include_router(wallet_router)
 app.include_router(invoices_router)
 app.include_router(admin_offers_router)
 app.include_router(admin_marketing_router)
+app.include_router(admin_marketing_campaigns_router)
 app.include_router(devices_router)
 app.include_router(admin_kyc_router)
 app.include_router(admin_bank_verifications_router)

@@ -27,12 +27,13 @@ from app.schemas.referral import ReferralClaimResponse, ReferralCodeRequest, Ref
 from app.schemas.referral_program import (
     MyReferralProgramResponse,
     ReferralAckResponse,
+    ReferralFirstOpenRequest,
     ReferralHistoryV1Response,
     ReferralLinkOpenedRequest,
     ReferralShareEventRequest,
     ReferralValidationV1Response,
 )
-from app.services import referral_service
+from app.services import marketing_campaign_service, referral_service
 from app.services.report_rate_limit_service import RATE_LIMIT_SCRIPT
 
 logger = logging.getLogger(__name__)
@@ -299,8 +300,9 @@ def record_share(
     description=(
         "Called by the Cloudflare referral-link Worker when someone opens /go/ref/<code>. Authenticated with "
         "the X-Referral-Worker-Secret header, not a user token. Counts a click only; installs are counted when "
-        "a referred account registers. Unknown codes are acknowledged but not recorded. Request body: "
-        "referral_code."
+        "a referred account registers. Unknown codes are acknowledged but not recorded. Campaign clicks also "
+        "store the link's UTM tags, its print batch (utm_content) and a hash of the Worker's visitor key. "
+        "Request body: referral_code and optional utm_source, utm_medium, utm_campaign, utm_content, visitor_key."
     ),
     responses={
         401: {"description": "Missing or wrong Worker secret."},
@@ -319,13 +321,59 @@ def link_opened(
         raise LocalizedHTTPException(503, "referral.click_tracking_unavailable")
     if not x_referral_worker_secret or not hmac.compare_digest(x_referral_worker_secret.encode(), expected.encode()):
         raise LocalizedHTTPException(401, "referral.worker_unauthorized")
-    code = body.referral_code.strip().upper()
     try:
-        if referral_service.active_code(db, code) is None:
-            return ReferralAckResponse(data={"recorded": False})
-        referral_service.record_event(db, "link_opened", code=code)
-        db.commit()
-        return ReferralAckResponse(data={"recorded": True})
+        recorded = marketing_campaign_service.record_click(
+            db, body.referral_code, utm=body.utm(), visitor=body.visitor_key,
+        )
+        if recorded:
+            db.commit()
+        return ReferralAckResponse(data={"recorded": recorded})
     except SQLAlchemyError as exc:
         db.rollback()
         raise _storage_error(exc, "click") from exc
+
+
+async def _limit_first_open(request: Request) -> None:
+    """Per-IP limiter for the unauthenticated first-open beacon. Fails open."""
+    redis = getattr(request.app.state, "redis", None)
+    if redis is None:
+        return
+    ip = client_ip(request, settings.account_deletion_trusted_proxies) or "unknown"
+    digest = marketing_campaign_service.visitor_hash(ip)
+    try:
+        allowed, retry_after = await redis.eval(
+            RATE_LIMIT_SCRIPT, 1, f"talkbee:referral:first_open:{digest}",
+            settings.REFERRAL_RATE_LIMIT_MAX_REQUESTS, settings.REFERRAL_RATE_LIMIT_WINDOW_SECONDS,
+        )
+        allowed, retry_after = int(allowed), max(1, int(retry_after))
+    except (RedisError, TypeError, ValueError) as exc:
+        logger.warning("First-open rate limiter unavailable (%s)", type(exc).__name__)
+        return
+    if allowed != 1:
+        raise LocalizedHTTPException(429, "referral.rate_limited", headers={"Retry-After": str(retry_after)})
+
+
+@router.post(
+    "/first-open", response_model=ReferralAckResponse, summary="Record the first open of a campaign install",
+    description=(
+        "Sent by the app on its first launch when the Play install referrer carries a marketing campaign code. "
+        "No user token: the user has not signed in yet. Each install is counted once, by a hash of install_id, "
+        "so retries and later launches never add to it. Unknown or friend codes are acknowledged but not "
+        "recorded. Analytics only: first opens are reported by the device and never affect rewards. Rate "
+        "limited per IP. Request body: referral_code, install_id and optional utm_source, utm_medium, "
+        "utm_campaign, utm_content."
+    ),
+    responses={**_STORAGE, **_LIMITED},
+    dependencies=[Depends(_limit_first_open)],
+)
+def first_open(body: ReferralFirstOpenRequest, db: Session = Depends(get_db)):
+    try:
+        recorded = marketing_campaign_service.record_first_open(
+            db, body.referral_code, body.install_id, utm=body.utm(),
+        )
+        if recorded:
+            db.commit()
+        return ReferralAckResponse(data={"recorded": recorded})
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise _storage_error(exc, "first open") from exc

@@ -29,6 +29,13 @@ from app.models.promotional_offer import (
     PromotionalOffer,
     UserPersonalizedOffer,
 )
+from app.models.marketing_campaign import (
+    MarketingAttribution,
+    MarketingCampaign,
+    MarketingCampaignBatch,
+    MarketingCampaignCode,
+    MarketingCampaignExpense,
+)
 from app.models.referral import ReferralCode, Referral, ReferralEvent, ReferralReward, ReferralSettings
 from app.models.kyc_verification import PanDocument, PanVerification, UpiVerification
 from app.models.bank_verification import BankVerification
@@ -46,6 +53,8 @@ __all__ = [
     "BonusCampaign", "BonusGrant", "UserSignupAttribution",
     "PanDocument", "PanVerification", "UpiVerification",
     "ReferralCode", "Referral", "ReferralEvent", "ReferralReward", "ReferralSettings",
+    "MarketingCampaign", "MarketingCampaignCode", "MarketingCampaignBatch", "MarketingCampaignExpense",
+    "MarketingAttribution",
     "User",
     "Language",
     "Host",

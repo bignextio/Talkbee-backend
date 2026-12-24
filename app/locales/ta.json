@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "இன்வாய்ஸ் PDF இன்னும் தயாராகிறது. பின்னர் மீண்டும் முயற்சிக்கவும்.",
     "invoice.pdf_missing": "இன்வாய்ஸ் PDF சேமிப்பகத்தில் இல்லை.",
     "invoice.storage_unavailable": "இன்வாய்ஸ்கள் தற்போது கிடைக்கவில்லை. பின்னர் மீண்டும் முயற்சிக்கவும்.",
-    "invoice.download_disabled": "இந்த சர்வரில் இன்வாய்ஸ் பதிவிறக்கம் முடக்கப்பட்டுள்ளது."
+    "invoice.download_disabled": "இந்த சர்வரில் இன்வாய்ஸ் பதிவிறக்கம் முடக்கப்பட்டுள்ளது.",
+    "marketing.bonus_config_moved": "கேம்பெயின் வரவேற்பு போனஸ்கள் இப்போது மார்க்கெட்டிங் கேம்பெயின்களில் நிர்வகிக்கப்படுகின்றன.",
+    "marketing_campaign.not_found": "மார்க்கெட்டிங் கேம்பெயின் கிடைக்கவில்லை.",
+    "marketing_campaign.invalid": "தவறான கேம்பெயின் அமைப்புகள்: {reason}",
+    "marketing_campaign.code_unavailable": "இந்த கேம்பெயின் குறியீட்டைப் பயன்படுத்த முடியாது ({reason}).",
+    "marketing_campaign.slug_taken": "இந்த ஸ்லக்கை ஏற்கனவே வேறொரு கேம்பெயின் பயன்படுத்துகிறது.",
+    "marketing_campaign.archived": "காப்பகப்படுத்தப்பட்ட கேம்பெயின்களை மாற்ற முடியாது.",
+    "marketing_campaign.invalid_transition": "இந்த செயல் இப்போது அனுமதிக்கப்படவில்லை: {reason}",
+    "marketing_campaign.code_change_not_allowed": "குறியீட்டை மாற்றும் முன் கேம்பெயினை இடைநிறுத்தவும்.",
+    "marketing_campaign.batch_exists": "இந்த utm_content கொண்ட தொகுதி இந்த கேம்பெயினில் ஏற்கனவே உள்ளது.",
+    "marketing_campaign.batch_not_found": "தொகுதி கிடைக்கவில்லை.",
+    "marketing_campaign.expense_not_found": "செலவு கிடைக்கவில்லை.",
+    "marketing_campaign.expense_voided": "இந்த செலவு ஏற்கனவே ரத்து செய்யப்பட்டது.",
+    "marketing_campaign.storage_unavailable": "கேம்பெயின் தரவு தற்காலிகமாக கிடைக்கவில்லை. மீண்டும் முயற்சிக்கவும்."
 }

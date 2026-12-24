@@ -112,44 +112,35 @@ def list_bonus_config(
 
 @router.post(
     "/bonus-config", response_model=BonusCampaignResponse, status_code=status.HTTP_201_CREATED,
-    summary="Create a campaign registration bonus",
+    summary="Create a campaign registration bonus (retired)", deprecated=True,
     description=(
-        "Creates a campaign-specific registration bonus that overrides the global default for new users whose "
-        "install referrer carries this campaign code. The global default already exists; change it with PATCH. "
-        "Requires a Bearer access token for an admin with marketing.manage."
+        "Retired: a campaign's welcome bonus is now part of its marketing campaign. Create the campaign with "
+        "POST /api/v1/admin/marketing/campaigns and set its signup_bonus. Always answers 409; the global default "
+        "is still changed with PATCH. Requires a Bearer access token for an admin with marketing.manage."
     ),
-    responses={**_WRITE, 409: {"description": "A campaign with this code already exists."}},
+    responses={**_WRITE, 409: {"description": "Campaign bonuses are managed in Marketing Campaigns."}},
 )
 def create_bonus_config(
     body: BonusCampaignCreate,
-    request: Request,
-    db: Session = Depends(get_db),
-    admin: AdminUser = Depends(require_permission("marketing.manage")),
+    _admin: AdminUser = Depends(require_permission("marketing.manage")),
 ) -> BonusCampaignResponse:
-    campaign = BonusCampaign(bonus_type="registration", **body.model_dump())
-    db.add(campaign)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        raise LocalizedHTTPException(status_code=409, message_key="marketing.campaign_code_exists") from None
-    record_admin_write(db, admin_id=admin.id, action="marketing.bonus_config.create", target_type="bonus_campaign",
-                       target_id=campaign.id, after=_snapshot(campaign), ip_address=_ip(request))
-    _commit(db)
-    db.refresh(campaign)
-    return BonusCampaignResponse(**campaign_data(campaign))
+    raise LocalizedHTTPException(status_code=409, message_key="marketing.bonus_config_moved")
 
 
 @router.patch(
     "/bonus-config/{config_id}", response_model=BonusCampaignResponse,
     summary="Update a registration bonus configuration",
     description=(
-        "Changes only the fields sent, for the global default or a campaign: amount, enable/disable, dates, "
+        "Changes only the fields sent, for the global default (or an unlinked legacy configuration): amount, enable/disable, dates, "
         "limits, validity, minimum app version and texts. Applies to bonuses credited afterwards; bonuses "
-        "already credited keep their amount and expiry. Requires a Bearer access token for an admin with "
+        "already credited keep their amount and expiry. A bonus that belongs to a marketing campaign answers "
+        "409 and is edited with the campaign. Requires a Bearer access token for an admin with "
         "marketing.manage."
     ),
-    responses={**_WRITE, 404: {"description": "Configuration not found."}},
+    responses={
+        **_WRITE, 404: {"description": "Configuration not found."},
+        409: {"description": "This bonus belongs to a marketing campaign; edit it there."},
+    },
 )
 def update_bonus_config(
     body: BonusCampaignUpdate,
@@ -161,6 +152,8 @@ def update_bonus_config(
     campaign = db.scalar(select(BonusCampaign).where(BonusCampaign.id == config_id).with_for_update())
     if campaign is None:
         _not_found()
+    if campaign.marketing_campaign_id is not None:
+        raise LocalizedHTTPException(status_code=409, message_key="marketing.bonus_config_moved")
     before = _snapshot(campaign)
     for name, value in body.model_dump(exclude_unset=True).items():
         setattr(campaign, name, value)

@@ -10,11 +10,13 @@ seed that row when the migration first runs.
 import hashlib
 import hmac
 import logging
+import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from uuid import UUID
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import Integer, case, cast, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -43,7 +45,9 @@ from app.services.wallet_service import get_or_create_wallet, record_locked_wall
 logger = logging.getLogger(__name__)
 
 QUALIFICATION_EVENTS = ("paid_call_purchased_coins", "paid_call", "first_purchase")
-ATTRIBUTION_SOURCES = ("install_referrer", "link", "manual", "signup")
+ATTRIBUTION_SOURCES = ("install_referrer", "link", "manual", "signup", "legacy_utm")
+USER_CODE_RE = re.compile(r"^[A-Z0-9]{10}$")
+CAMPAIGN_CODE_RE = re.compile(r"^[A-Z0-9][A-Z0-9_-]{2,39}$")
 SHARE_CHANNELS = ("whatsapp", "copy", "system_share", "other")
 IP_HASH_RETENTION_DAYS = 30
 SWEEP_BATCH = 100
@@ -101,6 +105,53 @@ def claim_window_hours(db: Session) -> int:
     return settings.REFERRAL_CLAIM_WINDOW_HOURS
 
 
+@dataclass(frozen=True)
+class ReferralRules:
+    """What a referral earns and how it qualifies.
+
+    Organic referrals read the live global settings, as they always have.
+    Campaign referrals read the snapshot taken when they were accepted, so
+    editing a campaign (or the global settings) never changes them.
+    """
+    referrer_coins: int
+    referred_coins: int
+    qualification_event: str
+    min_call_seconds: int
+    qualification_window_days: int
+    min_purchase_coins: int | None = None
+    min_purchased_coins_spent: int | None = None
+    campaign_id: UUID | None = None
+
+
+def rules_for(referral: Referral, cfg: ReferralSettings) -> ReferralRules:
+    snap = referral.rules_snapshot
+    if not snap:
+        return ReferralRules(
+            referrer_coins=cfg.referrer_reward_coins,
+            referred_coins=cfg.referred_user_reward_coins,
+            qualification_event=cfg.qualification_event,
+            min_call_seconds=cfg.min_call_seconds,
+            qualification_window_days=cfg.qualification_window_days,
+        )
+    return ReferralRules(
+        referrer_coins=int(snap["referrer_coins"]),
+        referred_coins=int(snap["friend_coins"]),
+        qualification_event=snap["qualification_event"],
+        min_call_seconds=int(snap["min_call_seconds"]),
+        qualification_window_days=int(snap["qualification_window_days"]),
+        min_purchase_coins=snap.get("min_purchase_coins"),
+        min_purchased_coins_spent=snap.get("min_purchased_coins_spent"),
+        campaign_id=referral.campaign_id,
+    )
+
+
+def public_code(referral: Referral) -> str | None:
+    """The code the referred user came with: a user's or a campaign's."""
+    if referral.referral_code:
+        return referral.referral_code
+    return (referral.rules_snapshot or {}).get("code")
+
+
 # --------------------------------------------------
 # Codes and links
 # --------------------------------------------------
@@ -155,6 +206,10 @@ def record_event(
     user_id: UUID | None = None,
     channel: str | None = None,
     at: datetime | None = None,
+    campaign_id: UUID | None = None,
+    batch_id: UUID | None = None,
+    utm: dict | None = None,
+    visitor_hash: str | None = None,
 ) -> None:
     if event_type not in REFERRAL_EVENT_TYPES:
         raise ValueError(f"Unknown referral event {event_type}")
@@ -162,6 +217,15 @@ def record_event(
         "event_type": event_type, "referral_code": code, "referral_id": referral_id,
         "user_id": user_id, "channel": channel,
     }
+    if campaign_id is not None:
+        values["campaign_id"] = campaign_id
+    if batch_id is not None:
+        values["batch_id"] = batch_id
+    if visitor_hash is not None:
+        values["visitor_hash"] = visitor_hash
+    for key, value in (utm or {}).items():
+        if key in ("utm_source", "utm_medium", "utm_campaign", "utm_content") and value:
+            values[key] = value
     if at is not None:
         values["created_at"] = at
     if event_type == "link_created":
@@ -171,6 +235,11 @@ def record_event(
         ))
         return
     db.add(ReferralEvent(**values))
+
+
+def _referral_event(db: Session, event_type: str, referral: Referral, user_id: UUID | None, at: datetime) -> None:
+    record_event(db, event_type, code=public_code(referral), referral_id=referral.id, user_id=user_id, at=at,
+                 campaign_id=referral.campaign_id, batch_id=referral.campaign_batch_id)
 
 
 def _notify(db: Session, kind: str, referral: Referral, user_id: UUID, **extra) -> None:
@@ -233,10 +302,22 @@ def claim_referral(
     source: str = "manual",
     campaign: str | None = None,
     ip: str | None = None,
+    utm: dict | None = None,
+    install_id: str | None = None,
 ) -> Referral:
-    """Attribute a new account to the owner of ``code``. Never credits coins."""
+    """Attribute a new account to the owner of ``code``. Never credits coins.
+
+    A campaign code is handled by the campaign's own rules instead.
+    """
     if source not in ATTRIBUTION_SOURCES:
         raise ValueError(f"Unknown attribution source {source}")
+    from app.services import marketing_campaign_service
+
+    campaign_code = marketing_campaign_service.find_code(db, code)
+    if campaign_code is not None:
+        return marketing_campaign_service.claim_campaign_referral(
+            db, user_id, campaign_code, source=source, ip=ip, utm=utm, install_id=install_id,
+        )
     cfg = get_program_settings(db)
     now = datetime.now(timezone.utc)
     if not program_open(cfg, now):
@@ -328,6 +409,8 @@ def attribute_signup(
     source: str,
     campaign: str | None = None,
     ip: str | None = None,
+    utm: dict | None = None,
+    install_id: str | None = None,
 ) -> str:
     """Lenient attribution for sign-in. Never fails the login.
 
@@ -337,16 +420,25 @@ def attribute_signup(
     if not code:
         return "skipped"
     normalized = code.strip().upper()
-    valid_format = len(normalized) == 10 and normalized.isascii() and normalized.isalnum()
+    valid_format = normalized.isascii() and bool(USER_CODE_RE.fullmatch(normalized) or CAMPAIGN_CODE_RE.fullmatch(normalized))
     try:
         with db.begin_nested():
             if not valid_format:
                 raise LocalizedHTTPException(404, "referral.claim_invalid_code")
-            claim_referral(db, user_id, normalized, source=source, campaign=campaign, ip=ip)
+            claim_referral(db, user_id, normalized, source=source, campaign=campaign, ip=ip,
+                           utm=utm, install_id=install_id)
         return "attributed"
-    except LocalizedHTTPException:
+    except LocalizedHTTPException as refusal:
         with db.begin_nested():
             record_event(db, "rejected", code=normalized if valid_format else None, user_id=user_id)
+        if valid_format:
+            # A campaign still counts the registration it brought, reward or not.
+            from app.services import marketing_campaign_service
+
+            marketing_campaign_service.record_unrewarded_attribution(
+                db, user_id, normalized, source=source, utm=utm, install_id=install_id,
+                outcome=getattr(refusal, "outcome", "not_eligible"),
+            )
         return "rejected"
 
 
@@ -354,82 +446,90 @@ def attribute_signup(
 # Qualification and rewards
 # --------------------------------------------------
 
-def _credit_referral(db: Session, referral: Referral, cfg: ReferralSettings, now: datetime) -> None:
-    """Credit both parties once. Caller holds the referral row lock.
+def _credit_referral(db: Session, referral: Referral, rules: ReferralRules, now: datetime) -> None:
+    """Credit each eligible recipient once. Caller holds the referral row lock.
 
     Wallet rows are locked in a deterministic order; idempotency keys and the
-    unique (referral, role) constraint stop any second credit.
+    unique (referral, role) constraint stop any second credit. A campaign
+    without a referrer reward (or a beneficiary) credits only the friend.
     """
-    participants = sorted([referral.referrer_user_id, referral.referred_user_id], key=str)
+    payouts = [
+        (role, user_id, coins)
+        for role, user_id, coins in (
+            ("referrer", referral.referrer_user_id, rules.referrer_coins),
+            ("referred", referral.referred_user_id, rules.referred_coins),
+        )
+        if user_id is not None and coins > 0
+    ]
+    participants = sorted({user_id for _, user_id, _ in payouts}, key=str)
+    description = "TalkBee referral bonus ({role})" if referral.campaign_id is None else "EmoTalker campaign reward ({role})"
     with db.begin_nested():
         for user_id in participants:
             get_or_create_wallet(db, user_id)
         wallets = {wallet.user_id: wallet for wallet in db.scalars(
             select(Wallet).where(Wallet.user_id.in_(participants)).order_by(Wallet.user_id).with_for_update()
-        ).all()}
+        ).all()} if participants else {}
         referral.status = "qualified"
         referral.qualified_at = referral.qualified_at or now
-        for role, user_id, coins in (
-            ("referrer", referral.referrer_user_id, cfg.referrer_reward_coins),
-            ("referred", referral.referred_user_id, cfg.referred_user_reward_coins),
-        ):
+        for role, user_id, coins in payouts:
             transaction = record_locked_wallet_change(
                 db, wallets[user_id], coins, "credit", f"referral:{referral.id}:{role}",
-                description=f"TalkBee referral bonus ({role})",
+                description=description.format(role=role),
             )
             db.add(ReferralReward(referral_id=referral.id, user_id=user_id, coins=coins,
                                   reward_type=role, status="credited", wallet_transaction_id=transaction.id))
-            record_event(db, "reward_credited", code=referral.referral_code, referral_id=referral.id, user_id=user_id, at=now)
+            _referral_event(db, "reward_credited", referral, user_id, now)
             _notify(db, "reward_credited", referral, user_id, role=role, coins=coins)
         referral.status = "rewarded"
         referral.rewarded_at = now
         db.flush()
 
 
-def _qualify(db: Session, referral: Referral, cfg: ReferralSettings, now: datetime) -> bool:
+def _qualify(db: Session, referral: Referral, rules: ReferralRules, now: datetime) -> bool:
     """Mark a locked referral qualified; credit unless it is held for review."""
-    record_event(db, "qualified", code=referral.referral_code, referral_id=referral.id,
-                 user_id=referral.referred_user_id, at=now)
+    _referral_event(db, "qualified", referral, referral.referred_user_id, now)
     if referral.flagged:
         referral.status = "qualified"
         referral.qualified_at = referral.qualified_at or now
         db.flush()
         return False
-    _credit_referral(db, referral, cfg, now)
+    _credit_referral(db, referral, rules, now)
     return True
 
 
 def _participants_active(db: Session, referral: Referral) -> bool:
-    ids = [referral.referrer_user_id, referral.referred_user_id]
+    ids = [user_id for user_id in (referral.referrer_user_id, referral.referred_user_id) if user_id is not None]
     return db.scalar(select(func.count()).select_from(User).where(
         User.id.in_(ids), User.is_active.is_(True), User.deleted_at.is_(None),
-    )) == 2
+    )) == len(ids)
 
 
-def _within_window(referral: Referral, cfg: ReferralSettings, at: datetime) -> bool:
-    return referral.created_at <= at <= referral.created_at + timedelta(days=cfg.qualification_window_days)
+def _within_window(referral: Referral, rules: ReferralRules, at: datetime) -> bool:
+    return referral.created_at <= at <= referral.created_at + timedelta(days=rules.qualification_window_days)
 
 
 def reward_qualified_call(db: Session, call_id: UUID) -> bool:
     """Qualify a referral from a trusted, billing-reconciled ended call.
 
     Invoked by billing reconciliation, never by an end-user reward endpoint.
-    Returns True only when both rewards were credited now.
+    Each referral is judged by its own rules (see :class:`ReferralRules`).
+    Returns True only when the rewards were credited now.
     """
     call = db.scalar(select(Call).where(Call.id == call_id).with_for_update())
-    cfg = get_program_settings(db)
-    if cfg.qualification_event == "first_purchase":
-        return False
     if (call is None or call.status != "ended" or call.billing_reconciled_at is None
-            or call.connected_at is None or call.ended_at is None or call.coins_charged <= 0
-            or (call.ended_at - call.connected_at).total_seconds() < cfg.min_call_seconds):
+            or call.connected_at is None or call.ended_at is None or call.coins_charged <= 0):
         return False
     referral = db.scalar(select(Referral).where(
         Referral.referred_user_id == call.caller_id,
     ).with_for_update())
     if referral is None or referral.status != "registered" or call.connected_at < referral.created_at:
         return False
-    if not _within_window(referral, cfg, call.connected_at):
+    rules = rules_for(referral, get_program_settings(db))
+    if rules.qualification_event not in ("paid_call", "paid_call_purchased_coins"):
+        return False
+    if (call.ended_at - call.connected_at).total_seconds() < rules.min_call_seconds:
+        return False
+    if not _within_window(referral, rules, call.connected_at):
         return False
     spent = db.scalar(select(func.coalesce(func.sum(WalletTransaction.amount_coins - WalletTransaction.promo_coins), 0)).where(
         WalletTransaction.call_id == call.id, WalletTransaction.user_id == call.caller_id,
@@ -442,23 +542,32 @@ def reward_qualified_call(db: Session, call_id: UUID) -> bool:
     if has_debit is None:
         return False
     # Promotional coins (welcome bonus) alone never qualify a referral.
-    if cfg.qualification_event == "paid_call_purchased_coins" and (spent or 0) <= 0:
+    if rules.qualification_event == "paid_call_purchased_coins" and (spent or 0) <= 0:
+        return False
+    if rules.min_purchased_coins_spent is not None and (spent or 0) < rules.min_purchased_coins_spent:
         return False
     if not _participants_active(db, referral):
         return False
-    return _qualify(db, referral, cfg, datetime.now(timezone.utc))
+    return _qualify(db, referral, rules, datetime.now(timezone.utc))
+
+
+def _snapshot_event():
+    return Referral.rules_snapshot["qualification_event"].astext
 
 
 def qualify_first_purchases(db: Session, now: datetime | None = None) -> int:
-    """Worker sweep for the "first_purchase" qualification mode.
+    """Worker sweep for "first purchase" qualification.
 
-    Kept out of the payment path so a referral problem can never block a
-    purchase. Each referral is handled in its own savepoint.
+    Covers organic referrals while the global mode is "first_purchase" and
+    campaign referrals whose snapshot says so. Kept out of the payment path
+    so a referral problem can never block a purchase. Each referral is
+    handled in its own savepoint.
     """
     now = now or datetime.now(timezone.utc)
     cfg = get_program_settings(db)
-    if cfg.qualification_event != "first_purchase":
-        return 0
+    mode = Referral.rules_snapshot.is_not(None) & (_snapshot_event() == "first_purchase")
+    if cfg.qualification_event == "first_purchase":
+        mode = or_(Referral.rules_snapshot.is_(None), mode)
     purchase_at = (
         select(func.min(WalletTransaction.created_at))
         .where(
@@ -470,7 +579,7 @@ def qualify_first_purchases(db: Session, now: datetime | None = None) -> int:
         .scalar_subquery()
     )
     candidate_ids = db.scalars(
-        select(Referral.id).where(Referral.status == "registered", purchase_at.is_not(None))
+        select(Referral.id).where(Referral.status == "registered", mode, purchase_at.is_not(None))
         .order_by(Referral.created_at).limit(SWEEP_BATCH)
     ).all()
     credited = 0
@@ -480,17 +589,51 @@ def qualify_first_purchases(db: Session, now: datetime | None = None) -> int:
                 referral = db.scalar(select(Referral).where(Referral.id == referral_id).with_for_update(skip_locked=True))
                 if referral is None or referral.status != "registered":
                     continue
-                first = db.scalar(select(func.min(WalletTransaction.created_at)).where(
+                rules = rules_for(referral, cfg)
+                if rules.qualification_event != "first_purchase":
+                    continue
+                purchase = select(func.min(WalletTransaction.created_at)).where(
                     WalletTransaction.user_id == referral.referred_user_id,
                     WalletTransaction.transaction_type == "purchase",
                     WalletTransaction.created_at >= referral.created_at,
-                ))
-                if first is None or not _within_window(referral, cfg, first) or not _participants_active(db, referral):
+                )
+                if rules.min_purchase_coins is not None:
+                    purchase = purchase.where(WalletTransaction.amount_coins >= rules.min_purchase_coins)
+                first = db.scalar(purchase)
+                if first is None or not _within_window(referral, rules, first) or not _participants_active(db, referral):
                     continue
-                if _qualify(db, referral, cfg, now):
+                if _qualify(db, referral, rules, now):
                     credited += 1
         except Exception:
             logger.exception("Referral first-purchase qualification failed for %s", referral_id)
+    return credited
+
+
+def qualify_campaign_registrations(db: Session, now: datetime | None = None) -> int:
+    """Worker sweep: campaign referrals that qualify on registration alone.
+
+    Run by the worker rather than at sign-in, so crediting can never slow
+    down or fail a login. Flagged referrals are held for review as usual.
+    """
+    now = now or datetime.now(timezone.utc)
+    candidate_ids = db.scalars(
+        select(Referral.id).where(
+            Referral.status == "registered", Referral.rules_snapshot.is_not(None),
+            _snapshot_event() == "registration",
+        ).order_by(Referral.created_at).limit(SWEEP_BATCH)
+    ).all()
+    cfg = get_program_settings(db)
+    credited = 0
+    for referral_id in candidate_ids:
+        try:
+            with db.begin_nested():
+                referral = db.scalar(select(Referral).where(Referral.id == referral_id).with_for_update(skip_locked=True))
+                if referral is None or referral.status != "registered" or not _participants_active(db, referral):
+                    continue
+                if _qualify(db, referral, rules_for(referral, cfg), now):
+                    credited += 1
+        except Exception:
+            logger.exception("Campaign registration qualification failed for %s", referral_id)
     return credited
 
 
@@ -498,16 +641,22 @@ def expire_stale_referrals(db: Session, now: datetime | None = None) -> int:
     """Registered referrals that never qualified in time become expired."""
     now = now or datetime.now(timezone.utc)
     cfg = get_program_settings(db)
-    cutoff = now - timedelta(days=cfg.qualification_window_days)
+    # Organic referrals use the global window; campaign ones their snapshot.
+    window_days = case(
+        (Referral.rules_snapshot.is_(None), cfg.qualification_window_days),
+        else_=cast(Referral.rules_snapshot["qualification_window_days"].astext, Integer),
+    )
     stale = db.scalars(
-        select(Referral).where(Referral.status == "registered", Referral.created_at < cutoff)
+        select(Referral).where(
+            Referral.status == "registered",
+            Referral.created_at + func.make_interval(0, 0, 0, window_days) < now,
+        )
         .order_by(Referral.created_at).limit(SWEEP_BATCH).with_for_update(skip_locked=True)
     ).all()
     for referral in stale:
         referral.status = "expired"
         referral.expired_at = now
-        record_event(db, "expired", code=referral.referral_code, referral_id=referral.id,
-                     user_id=referral.referred_user_id, at=now)
+        _referral_event(db, "expired", referral, referral.referred_user_id, now)
     db.flush()
     return len(stale)
 
@@ -550,7 +699,8 @@ def approve_referral(db: Session, referral_id: UUID, admin_id: UUID) -> Referral
     now = datetime.now(timezone.utc)
     referral.reviewed_by_admin_id = admin_id
     referral.reviewed_at = now
-    _credit_referral(db, referral, get_program_settings(db), now)
+    # A campaign referral pays the amounts it was accepted with.
+    _credit_referral(db, referral, rules_for(referral, get_program_settings(db)), now)
     return referral
 
 
@@ -565,7 +715,6 @@ def reject_referral(db: Session, referral_id: UUID, admin_id: UUID, reason: str)
     referral.rejection_reason = reason
     referral.reviewed_by_admin_id = admin_id
     referral.reviewed_at = now
-    record_event(db, "rejected", code=referral.referral_code, referral_id=referral.id,
-                 user_id=referral.referred_user_id, at=now)
+    _referral_event(db, "rejected", referral, referral.referred_user_id, now)
     db.flush()
     return referral

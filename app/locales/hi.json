@@ -328,5 +328,18 @@
     "invoice.pdf_not_ready": "इनवॉइस PDF अभी बन रहा है। कृपया बाद में फिर से कोशिश करें।",
     "invoice.pdf_missing": "इनवॉइस PDF स्टोरेज में नहीं मिला।",
     "invoice.storage_unavailable": "इनवॉइस अभी उपलब्ध नहीं हैं। कृपया बाद में फिर से कोशिश करें।",
-    "invoice.download_disabled": "इस सर्वर पर इनवॉइस डाउनलोड बंद है।"
+    "invoice.download_disabled": "इस सर्वर पर इनवॉइस डाउनलोड बंद है।",
+    "marketing.bonus_config_moved": "कैंपेन वेलकम बोनस अब मार्केटिंग कैंपेन में मैनेज किए जाते हैं।",
+    "marketing_campaign.not_found": "मार्केटिंग कैंपेन नहीं मिला।",
+    "marketing_campaign.invalid": "कैंपेन सेटिंग्स अमान्य हैं: {reason}",
+    "marketing_campaign.code_unavailable": "यह कैंपेन कोड इस्तेमाल नहीं किया जा सकता ({reason})।",
+    "marketing_campaign.slug_taken": "यह स्लग पहले से किसी दूसरे कैंपेन में इस्तेमाल हो रहा है।",
+    "marketing_campaign.archived": "आर्काइव किए गए कैंपेन बदले नहीं जा सकते।",
+    "marketing_campaign.invalid_transition": "यह कार्रवाई अभी संभव नहीं है: {reason}",
+    "marketing_campaign.code_change_not_allowed": "कोड बदलने से पहले कैंपेन को रोकें।",
+    "marketing_campaign.batch_exists": "इस कैंपेन में इस utm_content वाला बैच पहले से है।",
+    "marketing_campaign.batch_not_found": "बैच नहीं मिला।",
+    "marketing_campaign.expense_not_found": "खर्च नहीं मिला।",
+    "marketing_campaign.expense_voided": "यह खर्च पहले ही रद्द किया जा चुका है।",
+    "marketing_campaign.storage_unavailable": "कैंपेन डेटा अभी उपलब्ध नहीं है। कृपया फिर से कोशिश करें।"
 }

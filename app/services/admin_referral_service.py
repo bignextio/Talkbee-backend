@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import String, Select, and_, cast, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.models.marketing_campaign import MarketingCampaign, MarketingCampaignCode
 from app.models.referral import Referral, ReferralEvent, ReferralReward
 from app.models.user import User
 from app.services.admin_app_user_service import _csv_safe
@@ -29,18 +30,23 @@ def _coins(role: str):
 def _base_query() -> Select:
     return (
         select(Referral, Referrer.name, Referrer.email, Referred.name, Referred.email,
-               _coins("referrer").label("referrer_coins"), _coins("referred").label("referred_coins"))
-        .join(Referrer, Referrer.id == Referral.referrer_user_id)
+               _coins("referrer").label("referrer_coins"), _coins("referred").label("referred_coins"),
+               MarketingCampaign.name, MarketingCampaignCode.code)
+        # Campaign referrals that reward only the new user have no referrer.
+        .outerjoin(Referrer, Referrer.id == Referral.referrer_user_id)
         .join(Referred, Referred.id == Referral.referred_user_id)
+        .outerjoin(MarketingCampaign, MarketingCampaign.id == Referral.campaign_id)
+        .outerjoin(MarketingCampaignCode, MarketingCampaignCode.id == Referral.campaign_code_id)
     )
 
 
-def _filtered(query: Select, *, search, status, flagged, source, date_from, date_to) -> Select:
+def _filtered(query: Select, *, search, status, flagged, source, date_from, date_to,
+              kind=None, campaign_id=None) -> Select:
     if search:
         term = search.strip()
         like = f"%{term.replace('%', '').replace('_', '')}%"
         conditions = [
-            Referral.referral_code == term.upper(),
+            Referral.referral_code == term.upper(), MarketingCampaignCode.code == term.upper(),
             Referrer.name.ilike(like), Referrer.email.ilike(like),
             Referred.name.ilike(like), Referred.email.ilike(like),
         ]
@@ -50,6 +56,12 @@ def _filtered(query: Select, *, search, status, flagged, source, date_from, date
         except ValueError:
             pass
         query = query.where(or_(*conditions))
+    if kind == "organic":
+        query = query.where(Referral.campaign_id.is_(None))
+    elif kind == "campaign":
+        query = query.where(Referral.campaign_id.is_not(None))
+    if campaign_id:
+        query = query.where(Referral.campaign_id == campaign_id)
     if status:
         query = query.where(Referral.status == status)
     if flagged is not None:
@@ -64,11 +76,22 @@ def _filtered(query: Select, *, search, status, flagged, source, date_from, date
 
 
 def _item(row) -> dict:
-    referral, referrer_name, referrer_email, referred_name, referred_email, referrer_coins, referred_coins = row
+    (referral, referrer_name, referrer_email, referred_name, referred_email, referrer_coins, referred_coins,
+     campaign_name, campaign_code) = row
+    snapshot = referral.rules_snapshot or {}
+    referrer = None
+    if referral.referrer_user_id is not None:
+        referrer = {"user_id": referral.referrer_user_id, "name": referrer_name, "email": referrer_email}
     return {
-        "id": referral.id, "referral_code": referral.referral_code, "status": referral.status,
-        "referrer": {"user_id": referral.referrer_user_id, "name": referrer_name, "email": referrer_email},
+        "id": referral.id, "kind": "campaign" if referral.campaign_id else "organic",
+        "referral_code": referral.referral_code or campaign_code, "status": referral.status,
+        "referrer": referrer,
         "referred": {"user_id": referral.referred_user_id, "name": referred_name, "email": referred_email},
+        "campaign_id": referral.campaign_id, "campaign_name": campaign_name,
+        "campaign_batch_id": referral.campaign_batch_id,
+        "snapshot_referrer_coins": snapshot.get("referrer_coins"),
+        "snapshot_friend_coins": snapshot.get("friend_coins"),
+        "snapshot_qualification_event": snapshot.get("qualification_event"),
         "attribution_source": referral.attribution_source, "attribution_campaign": referral.attribution_campaign,
         "flagged": referral.flagged, "flag_reasons": list(referral.flag_reasons or []),
         "created_at": referral.created_at, "qualified_at": referral.qualified_at,
@@ -98,6 +121,7 @@ def referral_detail(db: Session, referral_id: UUID) -> dict | None:
                         .order_by(ReferralEvent.created_at)).all()
     return {
         **_item(row),
+        "rules_snapshot": referral.rules_snapshot,
         "rewards": [{"user_id": r.user_id, "reward_type": r.reward_type, "coins": r.coins, "status": r.status,
                      "wallet_transaction_id": r.wallet_transaction_id, "created_at": r.created_at} for r in rewards],
         "events": [{"event_type": e.event_type, "channel": e.channel, "created_at": e.created_at} for e in events],
@@ -107,8 +131,9 @@ def referral_detail(db: Session, referral_id: UUID) -> dict | None:
 
 
 EXPORT_COLUMNS = (
-    "id", "referral_code", "status", "referrer_user_id", "referrer_name", "referrer_email",
-    "referred_user_id", "referred_name", "referred_email", "attribution_source", "attribution_campaign",
+    "id", "kind", "referral_code", "status", "referrer_user_id", "referrer_name", "referrer_email",
+    "referred_user_id", "referred_name", "referred_email", "campaign_id", "campaign_name",
+    "attribution_source", "attribution_campaign",
     "flagged", "flag_reasons", "created_at", "qualified_at", "rewarded_at", "rejected_at", "rejection_reason",
     "expired_at", "referrer_coins", "referred_coins",
 )
@@ -124,9 +149,10 @@ def export_referrals_csv(db: Session, *, sort_by: str, sort_order: str, **filter
     writer.writerow(EXPORT_COLUMNS)
     for row in db.execute(query.order_by(ordering, Referral.id.desc()).limit(EXPORT_MAX_ROWS)):
         item = _item(row)
+        referrer = item["referrer"] or {}
         values = {
-            **item, "referrer_user_id": item["referrer"]["user_id"], "referrer_name": item["referrer"]["name"],
-            "referrer_email": item["referrer"]["email"], "referred_user_id": item["referred"]["user_id"],
+            **item, "referrer_user_id": referrer.get("user_id"), "referrer_name": referrer.get("name"),
+            "referrer_email": referrer.get("email"), "referred_user_id": item["referred"]["user_id"],
             "referred_name": item["referred"]["name"], "referred_email": item["referred"]["email"],
             "flag_reasons": ";".join(item["flag_reasons"]),
         }
@@ -187,13 +213,16 @@ def referral_stats(db: Session, date_from: datetime, date_to: datetime) -> dict:
         select(Referral.referrer_user_id, User.name, func.count(),
                func.count().filter(Referral.status == "rewarded"))
         .join(User, User.id == Referral.referrer_user_id)
-        .where(created)
+        # Friends' referrals only: campaign beneficiaries are reported per campaign.
+        .where(created, Referral.campaign_id.is_(None))
         .group_by(Referral.referrer_user_id, User.name)
         .order_by(func.count().desc()).limit(10)
     ).all()
     earned = dict(db.execute(
         select(ReferralReward.user_id, func.sum(ReferralReward.coins))
+        .join(Referral, Referral.id == ReferralReward.referral_id)
         .where(ReferralReward.status == "credited", ReferralReward.reward_type == "referrer",
+               Referral.campaign_id.is_(None),
                ReferralReward.user_id.in_([r[0] for r in top_rows]))
         .group_by(ReferralReward.user_id)
     ).all()) if top_rows else {}

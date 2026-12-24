@@ -91,9 +91,10 @@ def retry_registration_bonuses(now: datetime | None = None) -> int:
 def run_referral_sweeps(now: datetime | None = None) -> dict:
     """Referral housekeeping; each step commits on its own."""
     now = now or datetime.now(timezone.utc)
-    result = {"qualified": 0, "expired": 0, "ip_hashes_purged": 0}
+    result = {"qualified": 0, "campaign_registrations_qualified": 0, "expired": 0, "ip_hashes_purged": 0}
     for key, step in (
         ("qualified", referral_service.qualify_first_purchases),
+        ("campaign_registrations_qualified", referral_service.qualify_campaign_registrations),
         ("expired", referral_service.expire_stale_referrals),
         ("ip_hashes_purged", referral_service.purge_ip_hashes),
     ):
