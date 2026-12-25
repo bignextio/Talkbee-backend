@@ -38,6 +38,7 @@ from app.api.routes.languages import router as languages_router
 from app.api.routes.support_tickets import router as support_tickets_router
 from app.api.routes.hosts import router as hosts_router
 from app.api.routes.calls import router as calls_router
+from app.api.routes.call_diagnostics import router as call_diagnostics_router
 from app.api.routes.host_calls import router as host_calls_router
 from app.api.routes.wallet import router as wallet_router
 from app.api.routes.invoices import router as invoices_router
@@ -314,6 +315,7 @@ app.include_router(languages_router)
 app.include_router(support_tickets_router)
 app.include_router(hosts_router)
 app.include_router(calls_router)
+app.include_router(call_diagnostics_router)
 app.include_router(host_calls_router)
 app.include_router(wallet_offers_router)
 app.include_router(wallet_router)

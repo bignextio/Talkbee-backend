@@ -289,9 +289,14 @@ def get_admin_user_calls(
         .limit(limit)
     ).all()
     total_pages = (total + limit - 1) // limit
+    from app.services.call_diagnostic_service import diagnostic_counts
+
+    counts = diagnostic_counts(db, [call.id for (call,) in rows])
     return {
         "items": [
             {
+                "diagnostic_line_count": counts.get(call.id, (0, 0))[0],
+                "diagnostic_error_count": counts.get(call.id, (0, 0))[1],
                 "id": call.id,
                 "call_type": call.call_type,
                 "status": call.status,
