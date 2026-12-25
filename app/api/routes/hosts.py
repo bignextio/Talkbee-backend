@@ -261,7 +261,7 @@ def update_host_availability(
     "/available",
     response_model=list[AvailableHostItem],
     summary="List Currently Available Hosts",
-    description="Returns active host profiles whose current Redis presence is connected and accepting calls with no active reservation or call. PostgreSQL `hosts.is_active` provides profile activation, while Redis provides WebSocket presence, `accepting_calls`, and busy state. Missing, expired, offline, opted-out, away, and busy presence is excluded. The response remains a list; post-filter pagination totals are returned in `X-Total-Count`, `X-Total-Pages`, `X-Page`, `X-Limit`, `X-Has-Next`, and `X-Has-Previous` headers. Results are a point-in-time snapshot; GET does not reserve a host. Start Call performs a separate atomic Redis reservation and may return 409 if availability changed.",
+    description="Returns active host profiles whose current Redis presence is connected and accepting calls with no active reservation or call. With `include_unavailable=true` every connected host is returned instead, each with `availability` (available, in_call, busy, away, not_accepting); available hosts come first and offline hosts are never listed. PostgreSQL `hosts.is_active` provides profile activation, while Redis provides WebSocket presence, `accepting_calls`, and busy state. By default, missing, expired, offline, opted-out, away, and busy presence is excluded. The response remains a list; post-filter pagination totals are returned in `X-Total-Count`, `X-Total-Pages`, `X-Page`, `X-Limit`, `X-Has-Next`, and `X-Has-Previous` headers. Results are a point-in-time snapshot; GET does not reserve a host. Start Call performs a separate atomic Redis reservation and may return 409 if availability changed.",
     responses={
         200: {
             "description": "Array of available host profiles with pagination metadata headers.",
@@ -289,6 +289,10 @@ def update_host_availability(
                 "X-Has-Previous": {
                     "description": "Whether an earlier page exists.",
                     "schema": {"type": "boolean"},
+                },
+                "X-Available-Count": {
+                    "description": "How many of the listed hosts can be called right now.",
+                    "schema": {"type": "integer"},
                 },
             },
         },
@@ -329,6 +333,10 @@ async def get_available_hosts(
         ge=0,
         description="Number of matching profiles to skip.",
     ),
+    include_unavailable: bool = Query(
+        default=False,
+        description="When true, also list connected hosts who are on a call, being rung, away or not taking calls, each with its `availability`. Offline hosts are never listed.",
+    ),
     db: Session = Depends(get_db),
     presence: PresenceService = Depends(get_presence_service),
 ):
@@ -343,8 +351,10 @@ async def get_available_hosts(
         order=order,
         limit=limit,
         offset=offset,
+        include_unavailable=include_unavailable,
     )
 
+    response.headers["X-Available-Count"] = str(result["available_total"])
     response.headers["X-Total-Count"] = str(
         result["pagination"]["total"]
     )

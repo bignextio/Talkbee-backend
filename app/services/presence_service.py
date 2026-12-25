@@ -541,17 +541,24 @@ class PresenceService:
         result = await self._operate("refresh", host_id, user_id=user_id)
         return self._public_presence(result)
 
-    async def get_available_host_ids(self, host_ids: list[UUID]) -> set[UUID]:
-        """Refresh presence for many candidates in one Redis pipeline.
+    async def get_host_availability(self, host_ids: list[UUID]) -> dict[UUID, str]:
+        """What a caller should see for each connected host, in one Redis pipeline.
 
         The existing Lua operation prunes expired connection keys and derives
         status from live connections, accepting_calls, away, reservation and
-        current_call_id. Pipeline execution keeps Redis network round trips
-        bounded per candidate batch rather than per host.
+        current_call_id. Returns, for hosts with a live connection only:
+
+        - ``available``: connected, accepting calls and free.
+        - ``in_call``: on a call right now.
+        - ``busy``: another caller is ringing them (reserved, no call yet).
+        - ``away``: connected but marked away.
+        - ``not_accepting``: connected but has calls turned off.
+
+        Offline hosts are left out.
         """
         unique_ids = list(dict.fromkeys(host_ids))
         if not unique_ids:
-            return set()
+            return {}
         try:
             pipeline = self.redis.pipeline(transaction=False)
             for host_id in unique_ids:
@@ -572,23 +579,29 @@ class PresenceService:
                 "Presence storage is temporarily unavailable"
             ) from exc
 
-        available: set[UUID] = set()
+        states: dict[UUID, str] = {}
         for host_id, result in zip(unique_ids, results, strict=True):
-            # This project calls the fully eligible online state "available";
-            # "online" means connected but not accepting calls.
-            if (
-                int(result[0]) == 1
-                and str(result[1]) == "available"
-                and str(result[2]) == "1"
-                and not str(result[3])
-                and int(result[4]) > 0
-            ):
-                available.add(host_id)
+            if int(result[0]) != 1 or int(result[4]) <= 0:
+                continue
+            status = str(result[1])
+            if status == "busy":
+                states[host_id] = "in_call" if str(result[3]) else "busy"
+            elif status == "available" and str(result[2]) == "1" and not str(result[3]):
+                states[host_id] = "available"
+            elif status == "away":
+                states[host_id] = "away"
+            elif status in {"online", "available"}:
+                states[host_id] = "not_accepting"
         self._logger.debug(
-            "Host availability Redis read candidates=%d available=%d",
-            len(unique_ids), len(available),
+            "Host availability Redis read candidates=%d connected=%d",
+            len(unique_ids), len(states),
         )
-        return available
+        return states
+
+    async def get_available_host_ids(self, host_ids: list[UUID]) -> set[UUID]:
+        """Hosts that are connected, accepting calls and free right now."""
+        states = await self.get_host_availability(host_ids)
+        return {host_id for host_id, state in states.items() if state == "available"}
 
     async def set_host_availability(
         self,

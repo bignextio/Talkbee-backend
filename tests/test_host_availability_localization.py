@@ -24,7 +24,7 @@ def mock_db():
 @pytest.fixture
 def mock_presence():
     presence = MagicMock()
-    presence.get_available_host_ids = AsyncMock()
+    presence.get_host_availability = AsyncMock()
     return presence
 
 
@@ -111,7 +111,7 @@ def test_invalid_host_sorting(
     )
 
     mock_db.scalars.assert_not_called()
-    mock_presence.get_available_host_ids.assert_not_awaited()
+    mock_presence.get_host_availability.assert_not_awaited()
 
 
 # =========================================================
@@ -138,7 +138,7 @@ def test_invalid_host_pagination(
     )
 
     mock_db.scalars.assert_not_called()
-    mock_presence.get_available_host_ids.assert_not_awaited()
+    mock_presence.get_host_availability.assert_not_awaited()
 
 
 # =========================================================
@@ -169,7 +169,7 @@ def test_host_availability_failure(
         lambda *_args, **_kwargs: [host],
     )
 
-    mock_presence.get_available_host_ids.side_effect = (
+    mock_presence.get_host_availability.side_effect = (
         PresenceStorageUnavailable(
             "Simulated Redis availability failure"
         )
@@ -187,6 +187,6 @@ def test_host_availability_failure(
         language,
     )
 
-    mock_presence.get_available_host_ids.assert_awaited_once_with(
+    mock_presence.get_host_availability.assert_awaited_once_with(
         [host.id]
     )

@@ -264,8 +264,8 @@ def test_submitted_rating_updates_host_profiles_and_discovery(api):
         assert response.status_code == 200
         assert response.json()["average_rating"] == 4.0 and response.json()["total_ratings"] == 1
     class AvailablePresence:
-        async def get_available_host_ids(self, ids):
-            return set(ids)
+        async def get_host_availability(self, ids):
+            return {host_id: "available" for host_id in ids}
     app.dependency_overrides[get_presence_service] = lambda: AvailablePresence()
     response = client.get("/api/v1/hosts/available")
     assert response.status_code == 200, response.text
@@ -479,3 +479,25 @@ def test_existing_public_visibility_policy_preserved(api, state, suffix):
     )
 
     assert response.status_code == 200, response.text
+
+
+def test_available_hosts_can_list_every_connected_host_with_its_state(api):
+    client, db, caller, host_user, _, host = api
+
+    class InCallPresence:
+        async def get_host_availability(self, ids):
+            return {host_id: "in_call" for host_id in ids}
+
+    app.dependency_overrides[get_presence_service] = lambda: InCallPresence()
+
+    default = client.get("/api/v1/hosts/available")
+    assert default.status_code == 200, default.text
+    assert all(item["id"] != str(host.id) for item in default.json())
+
+    response = client.get("/api/v1/hosts/available?include_unavailable=true")
+    assert response.status_code == 200, response.text
+    item = next(item for item in response.json() if item["id"] == str(host.id))
+    assert item["availability"] == "in_call"
+    assert item["presence"] == {"status": "busy", "accepting_calls": True, "current_call_id": None}
+    assert response.headers["X-Available-Count"] == "0"
+    assert int(response.headers["X-Total-Count"]) >= 1
