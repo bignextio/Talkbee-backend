@@ -423,3 +423,7 @@ def download_admin_app_users_csv(
 from app.api.routes.admin_app_users import router as admin_app_users_router
 
 router.include_router(admin_app_users_router)
+
+from app.api.routes.admin_call_diagnostics import router as admin_call_diagnostics_router  # noqa: E402
+
+router.include_router(admin_call_diagnostics_router)

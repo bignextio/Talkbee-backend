@@ -38,11 +38,14 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "invoices.read",
         # Host bank account verifications (masked account, holder name).
         "bank_verifications.read",
+        # Per-call diagnostic logs from both phones (device, permissions, errors).
+        "call_logs.read",
     },
     AdminRole.ADMIN: {
     },
     AdminRole.SUPPORT: {
         "users.block",
+        "call_logs.read",
     },
     AdminRole.FINANCE: {
         "wallets.adjust",

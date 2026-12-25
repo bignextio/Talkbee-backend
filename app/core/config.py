@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     REDIS_DISABLE_SSL_VERIFY: bool = False
     REPORT_RATE_LIMIT_MAX_REQUESTS: int = Field(default=5, ge=1)
     REPORT_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=3600, ge=1)
+    # Call diagnostic logs uploaded by each phone in a call.
+    CALL_DIAGNOSTIC_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
+    CALL_DIAGNOSTIC_MAX_LINES_PER_CALL_USER: int = Field(default=3000, ge=100, le=20000)
+    CALL_DIAGNOSTIC_UPLOAD_WINDOW_HOURS: int = Field(default=48, ge=1, le=720)
     HOST_PRESENCE_HEARTBEAT_SECONDS: int = Field(default=25, ge=1)
     HOST_PRESENCE_TTL_SECONDS: int = Field(default=75, ge=1)
     HOST_PRESENCE_RECONNECT_GRACE_SECONDS: int = Field(default=10, ge=0)

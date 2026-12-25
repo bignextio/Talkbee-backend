@@ -148,6 +148,8 @@ class AdminUserCallItem(BaseModel):
     ended_at: datetime | None
     created_at: datetime
     end_reason: str | None
+    diagnostic_line_count: int = Field(default=0, description="Diagnostic log lines uploaded by both phones.")
+    diagnostic_error_count: int = Field(default=0, description="Error lines among them.")
 
 
 class AdminUserCallPage(BaseModel):
