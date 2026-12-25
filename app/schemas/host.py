@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -6,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.config import settings
 from app.schemas.host_presence import HostPresenceData
 from app.schemas.host_rating import HostRatingMetrics
+
+HostAvailabilityState = Literal["available", "in_call", "busy", "away", "not_accepting"]
 
 
 class GlobalCallRates(BaseModel):
@@ -97,6 +100,16 @@ class AvailableHostItem(HostPublicResponse):
         "audio_enabled": True, "video_enabled": True,
         "audio_coins_per_minute": 10, "video_coins_per_minute": 20,
         "is_active": True,
+        "availability": "available",
         "presence": {"status": "available", "accepting_calls": True, "current_call_id": None},
     }]})
-    presence: HostPresenceData = Field(description="Current verified Redis-backed host presence.")
+    availability: HostAvailabilityState = Field(
+        default="available",
+        description=(
+            "What a caller would face right now: `available` (can be called), "
+            "`in_call` (on another call), `busy` (another caller is ringing them), "
+            "`away` (connected but stepped away) or `not_accepting` (connected but "
+            "calls turned off). Only `available` hosts can be called."
+        ),
+    )
+    presence: HostPresenceData = Field(description="Current verified Redis-backed host presence. `current_call_id` is never shown here.")

@@ -21,6 +21,46 @@ from app.services.presence_service import (
 logger = logging.getLogger(__name__)
 _CANDIDATE_BATCH_SIZE = 300
 
+# Order of groups when every connected host is listed.
+_STATE_RANK = {
+    "available": 0,
+    "in_call": 1,
+    "busy": 2,
+    "away": 3,
+    "not_accepting": 4,
+}
+# What presence.status reads as for each state. Redis says "available" for
+# connected, accepting and free; "online" for connected but not accepting.
+_PRESENCE_STATUS = {
+    "available": "available",
+    "in_call": "busy",
+    "busy": "busy",
+    "away": "away",
+    "not_accepting": "online",
+}
+
+
+def _item(host: Host, state: str) -> AvailableHostItem:
+    # Another user's call id is never shown to callers.
+    return AvailableHostItem(
+        id=host.id,
+        display_name=host.display_name,
+        profile_picture=host.profile_picture,
+        audio_enabled=host.audio_enabled,
+        video_enabled=host.video_enabled,
+        audio_coins_per_minute=host.audio_coins_per_minute,
+        video_coins_per_minute=host.video_coins_per_minute,
+        is_active=host.is_active,
+        average_rating=getattr(host, "average_rating", 0.0),
+        total_ratings=getattr(host, "total_ratings", 0),
+        availability=state,
+        presence=HostPresenceData(
+            status=_PRESENCE_STATUS[state],
+            accepting_calls=state != "not_accepting",
+            current_call_id=None,
+        ),
+    )
+
 
 def _fetch_active_host_batch(
     db: Session,
@@ -89,12 +129,18 @@ async def list_available_hosts(
     order: Literal["asc", "desc"] = "desc",
     limit: int = 20,
     offset: int = 0,
+    include_unavailable: bool = False,
 ) -> dict:
     """Filter active DB profiles by batched, freshly verified Redis state.
 
     Candidates are fetched in bounded SQL batches in the requested stable
     order. We scan all filtered candidates before calculating the page because
     inactive Redis presence cannot be counted accurately in PostgreSQL.
+
+    With ``include_unavailable`` every connected host is listed with what a
+    caller would face (available, in a call, being rung, away or not taking
+    calls). Available hosts come first, then the rest; the requested order
+    holds inside each group. Offline hosts are never listed.
     """
     if sort_by not in {"created_at", "display_name"} or order not in {"asc", "desc"}:
         raise LocalizedHTTPException(
@@ -110,8 +156,7 @@ async def list_available_hosts(
 
     page_start = offset
     page_end = offset + limit
-    eligible_total = 0
-    items: list[AvailableHostItem] = []
+    matches: list[tuple[Host, str]] = []
     candidate_offset = 0
 
     while True:
@@ -128,10 +173,10 @@ async def list_available_hosts(
         if not candidates:
             break
 
-        host_ids = [host.id for host in candidates]
-
         try:
-            available_ids = await presence.get_available_host_ids(host_ids)
+            states = await presence.get_host_availability(
+                [host.id for host in candidates]
+            )
 
         except PresenceStorageUnavailable as exc:
             logger.warning(
@@ -145,35 +190,19 @@ async def list_available_hosts(
             ) from exc
 
         for host in candidates:
-            if host.id not in available_ids:
-                continue
-
-            if page_start <= eligible_total < page_end:
-                items.append(
-                    AvailableHostItem(
-                        id=host.id,
-                        display_name=host.display_name,
-                        profile_picture=host.profile_picture,
-                        audio_enabled=host.audio_enabled,
-                        video_enabled=host.video_enabled,
-                        audio_coins_per_minute=host.audio_coins_per_minute,
-                        video_coins_per_minute=host.video_coins_per_minute,
-                        is_active=host.is_active,
-                        average_rating=getattr(host, "average_rating", 0.0),
-                        total_ratings=getattr(host, "total_ratings", 0),
-                        presence=HostPresenceData(
-                            # Existing Redis semantics use "available" for online,
-                            # accepting calls, and not busy; "online" means opted out.
-                            status="available",
-                            accepting_calls=True,
-                            current_call_id=None,
-                        ),
-                    )
-                )
-
-            eligible_total += 1
+            state = states.get(host.id)
+            if state == "available" or (include_unavailable and state):
+                matches.append((host, state))
 
         candidate_offset += len(candidates)
+
+    # sorted() is stable, so the SQL order holds inside each group.
+    matches.sort(key=lambda match: _STATE_RANK[match[1]])
+    eligible_total = len(matches)
+    available_total = sum(1 for _, state in matches if state == "available")
+    items = [
+        _item(host, state) for host, state in matches[page_start:page_end]
+    ]
 
     total_pages = (
         ceil(eligible_total / limit)
@@ -194,4 +223,5 @@ async def list_available_hosts(
             "has_next": page_end < eligible_total,
             "has_previous": offset > 0 and eligible_total > 0,
         },
+        "available_total": available_total,
     }

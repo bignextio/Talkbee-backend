@@ -49,6 +49,99 @@ def test_available_host_ids_refreshes_presence_in_one_redis_pipeline():
     assert all(command[1] == 4 for command in pipeline.commands)
 
 
+def test_host_availability_tells_each_connected_state_apart():
+    host_ids = [uuid4() for _ in range(7)]
+    results = [
+        [1, "available", "1", "", 1, 0],
+        [1, "busy", "1", "call-id", 1, 0],   # on a call
+        [1, "busy", "1", "", 1, 0],          # reserved: being rung
+        [1, "away", "1", "", 1, 0],
+        [1, "online", "0", "", 1, 0],        # calls turned off
+        [1, "offline", "1", "", 0, 1],
+        [0, "available", "1", "", 1, 0],     # script refused the read
+    ]
+    redis = MagicMock()
+    redis.pipeline.return_value = FakePipeline(results)
+
+    states = asyncio.run(PresenceService(redis).get_host_availability(host_ids))
+
+    assert states == {
+        host_ids[0]: "available",
+        host_ids[1]: "in_call",
+        host_ids[2]: "busy",
+        host_ids[3]: "away",
+        host_ids[4]: "not_accepting",
+    }
+
+
+def _hosts(count):
+    return [
+        SimpleNamespace(
+            id=uuid4(), display_name=f"Host {index}", profile_picture=None,
+            audio_enabled=True, video_enabled=False, audio_coins_per_minute=10,
+            video_coins_per_minute=None, is_active=True,
+        )
+        for index in range(count)
+    ]
+
+
+def test_listing_all_connected_hosts_puts_available_first_and_hides_call_ids(monkeypatch):
+    hosts = _hosts(6)
+    batches = iter([hosts, []])
+    monkeypatch.setattr(host_availability_service, "_fetch_active_host_batch", lambda *_a, **_k: next(batches))
+    states = {
+        hosts[0].id: "away",
+        hosts[1].id: "in_call",
+        hosts[2].id: "available",
+        hosts[3].id: "not_accepting",
+        hosts[4].id: "busy",
+        hosts[5].id: "available",
+        # hosts[...] missing from the map are offline and never listed.
+    }
+
+    class FakePresence:
+        async def get_host_availability(self, host_ids):
+            return {host_id: states[host_id] for host_id in host_ids if host_id in states}
+
+    result = asyncio.run(host_availability_service.list_available_hosts(
+        None, FakePresence(), include_unavailable=True,
+    ))
+
+    assert [(item.id, item.availability) for item in result["items"]] == [
+        (hosts[2].id, "available"),
+        (hosts[5].id, "available"),
+        (hosts[1].id, "in_call"),
+        (hosts[4].id, "busy"),
+        (hosts[0].id, "away"),
+        (hosts[3].id, "not_accepting"),
+    ]
+    presence = {item.availability: item.presence for item in result["items"]}
+    assert presence["in_call"].status == "busy"
+    assert presence["not_accepting"].status == "online"
+    assert presence["not_accepting"].accepting_calls is False
+    assert all(item.presence.current_call_id is None for item in result["items"])
+    assert result["pagination"]["total"] == 6
+    assert result["available_total"] == 2
+
+
+def test_listing_without_the_flag_still_returns_only_available_hosts(monkeypatch):
+    hosts = _hosts(3)
+    batches = iter([hosts, []])
+    monkeypatch.setattr(host_availability_service, "_fetch_active_host_batch", lambda *_a, **_k: next(batches))
+
+    class FakePresence:
+        async def get_host_availability(self, host_ids):
+            return {hosts[0].id: "in_call", hosts[1].id: "available", hosts[2].id: "away"}
+
+    result = asyncio.run(host_availability_service.list_available_hosts(None, FakePresence()))
+
+    assert [item.id for item in result["items"]] == [hosts[1].id]
+    assert result["items"][0].availability == "available"
+    assert result["items"][0].presence.status == "available"
+    assert result["pagination"]["total"] == 1
+    assert result["available_total"] == 1
+
+
 def test_available_host_ids_fails_closed_when_redis_pipeline_fails():
     pipeline = FakePipeline([])
     pipeline.execute.side_effect = RedisConnectionError("redis unavailable")
@@ -78,10 +171,11 @@ def test_availability_paginates_after_redis_filter_and_counts_all_eligible(monke
         return batch
 
     class FakePresence:
-        async def get_available_host_ids(self, host_ids):
-            # Only original positions 1 and 3 are available. Pagination must
-            # select the second eligible host after filtering.
-            return {hosts[1].id, hosts[3].id}.intersection(host_ids)
+        async def get_host_availability(self, host_ids):
+            # Only original positions 1 and 3 are available; 0 is on a call.
+            # Pagination must select the second eligible host after filtering.
+            states = {hosts[0].id: "in_call", hosts[1].id: "available", hosts[3].id: "available"}
+            return {host_id: states[host_id] for host_id in host_ids if host_id in states}
 
     monkeypatch.setattr(host_availability_service, "_fetch_active_host_batch", fetch_batch)
     result = asyncio.run(host_availability_service.list_available_hosts(
@@ -105,7 +199,7 @@ def test_availability_maps_redis_failure_to_503(monkeypatch):
     monkeypatch.setattr(host_availability_service, "_fetch_active_host_batch", lambda *_a, **_k: next(batches))
 
     class FailedPresence:
-        async def get_available_host_ids(self, _ids):
+        async def get_host_availability(self, _ids):
             raise PresenceStorageUnavailable("unavailable")
 
     with pytest.raises(HTTPException) as error:
