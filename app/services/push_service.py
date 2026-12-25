@@ -253,6 +253,38 @@ class PushService:
             _tally(outcome, target, await self._guard(self.fcm.send(target.token, message)))
         return outcome
 
+    async def send_broadcast(
+        self,
+        targets: list[PushTarget],
+        *,
+        title: str,
+        body: str,
+        data: dict[str, str],
+        concurrency: int = 20,
+    ) -> PushOutcome:
+        """An admin notification on each phone's FCM token, a few at a time."""
+
+        outcome = PushOutcome()
+        if not self.fcm.is_configured():
+            return outcome
+        message = {
+            "notification": {"title": title, "body": body},
+            "data": {"type": "admin_notice", **data},
+            "android": {
+                "priority": "HIGH",
+                "notification": {"channel_id": "emotalker_notices", "sound": "default"},
+            },
+            "apns": {"payload": {"aps": {"sound": "default"}}},
+        }
+        gate = asyncio.Semaphore(max(1, concurrency))
+
+        async def one(target: PushTarget) -> None:
+            async with gate:
+                _tally(outcome, target, await self._guard(self.fcm.send(target.token, message)))
+
+        await asyncio.gather(*(one(t) for t in targets if t.kind == "fcm"))
+        return outcome
+
     @staticmethod
     async def _guard(send) -> str:
         try:

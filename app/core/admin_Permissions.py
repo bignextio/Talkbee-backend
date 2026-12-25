@@ -40,6 +40,8 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "bank_verifications.read",
         # Per-call diagnostic logs from both phones (device, permissions, errors).
         "call_logs.read",
+        "notifications.read",
+        "notifications.send",
     },
     AdminRole.ADMIN: {
     },
