@@ -57,3 +57,18 @@ def normalize_language_codes(codes: list[str]) -> list[str]:
             seen.add(value)
             normalized.append(value)
     return normalized
+
+
+def language_names(db: Session, codes_by_key: dict) -> dict:
+    """English names of each key's active language codes, in the user's order.
+
+    One query for any number of users, e.g. {host_id: ["en", "ml"]} becomes
+    {host_id: ["English", "Malayalam"]}. Unknown or inactive codes are left out.
+    """
+    wanted = {code for codes in codes_by_key.values() for code in (codes or [])}
+    if not wanted:
+        return {key: [] for key in codes_by_key}
+    names = dict(db.execute(
+        select(Language.code, Language.name).where(Language.code.in_(wanted), Language.is_active.is_(True))
+    ).all())
+    return {key: [names[code] for code in (codes or []) if code in names] for key, codes in codes_by_key.items()}

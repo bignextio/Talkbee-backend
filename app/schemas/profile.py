@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 class ProfileData(BaseModel):
     """Public profile fields returned for the authenticated user."""
@@ -42,3 +42,37 @@ class UserProfileData(UserProfileUpdate):
 class UserProfileResponse(BaseModel):
     success: bool = True
     data: UserProfileData
+
+
+class ProfileUpdate(BaseModel):
+    """What the app's Edit Profile screen changes. Send only what changed."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"examples": [{"name": "Anjali Menon", "languages": ["ml", "en"]}]},
+    )
+
+    name: str | None = Field(
+        default=None, min_length=1, max_length=40,
+        description="Name shown to others, including on the host card. 1 to 40 characters.",
+    )
+    languages: list[str] | None = Field(
+        default=None, min_length=1, max_length=10,
+        description="Codes of the languages the user speaks, from GET /api/v1/languages, e.g. [\"ml\", \"en\"].",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _trim_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Enter a name.")
+        return value
+
+    @model_validator(mode="after")
+    def _something(self):
+        if self.name is None and self.languages is None:
+            raise ValueError("Send name, languages or both.")
+        return self

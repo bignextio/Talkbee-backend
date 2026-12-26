@@ -91,6 +91,10 @@ class HostPublicResponse(GlobalCallRates, HostRatingMetrics):
     audio_coins_per_minute: int | None
     video_coins_per_minute: int | None
     is_active: bool
+    languages: list[str] = Field(
+        default_factory=list,
+        description="Languages the host speaks, by English name (e.g. Malayalam), in their own order.",
+    )
 
 
 class AvailableHostItem(HostPublicResponse):
