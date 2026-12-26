@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, get_presence_service
 from app.core.exceptions import LocalizedHTTPException
+from app.core.languages import language_names
 from app.models.host import Host
 from app.models.user import User
 from app.schemas.host import (
@@ -429,4 +430,6 @@ def get_host_by_id(
             message_key="host.not_found",
         )
 
-    return host
+    public = HostPublicResponse.model_validate(host)
+    public.languages = language_names(db, {host.id: host.user.languages})[host.id]
+    return public

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.exceptions import LocalizedHTTPException
+from app.core.languages import language_names
 from app.models.host import Host
 from app.models.user import User
 from app.schemas.host import AvailableHostItem
@@ -40,7 +41,7 @@ _PRESENCE_STATUS = {
 }
 
 
-def _item(host: Host, state: str) -> AvailableHostItem:
+def _item(host: Host, state: str, languages: list[str]) -> AvailableHostItem:
     # Another user's call id is never shown to callers.
     return AvailableHostItem(
         id=host.id,
@@ -51,6 +52,7 @@ def _item(host: Host, state: str) -> AvailableHostItem:
         audio_coins_per_minute=host.audio_coins_per_minute,
         video_coins_per_minute=host.video_coins_per_minute,
         is_active=host.is_active,
+        languages=languages,
         average_rating=getattr(host, "average_rating", 0.0),
         total_ratings=getattr(host, "total_ratings", 0),
         availability=state,
@@ -200,8 +202,14 @@ async def list_available_hosts(
     matches.sort(key=lambda match: _STATE_RANK[match[1]])
     eligible_total = len(matches)
     available_total = sum(1 for _, state in matches if state == "available")
+    page_matches = matches[page_start:page_end]
+    spoken = {}
+    user_ids = [getattr(host, "user_id", None) for host, _ in page_matches]
+    if db is not None and any(user_ids):
+        codes = dict(db.execute(select(User.id, User.languages).where(User.id.in_(user_ids))).all())
+        spoken = language_names(db, codes)
     items = [
-        _item(host, state) for host, state in matches[page_start:page_end]
+        _item(host, state, spoken.get(getattr(host, "user_id", None), [])) for host, state in page_matches
     ]
 
     total_pages = (

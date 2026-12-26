@@ -201,6 +201,23 @@ class Settings(BaseSettings):
     KYC_STORE_PAN_PDF: bool = True
     KYC_PAN_PDF_MAX_BYTES: int = Field(default=5 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
 
+    # Cloudflare R2 for profile photos (S3 API). Create an R2 API token with
+    # Object Read & Write on the bucket; R2_PUBLIC_BASE_URL is the bucket's
+    # public custom domain (or r2.dev URL), without a trailing slash.
+    R2_ACCOUNT_ID: str = Field(default="", pattern=r"^[A-Za-z0-9]*$", max_length=64)
+    R2_ACCESS_KEY_ID: str = Field(default="", pattern=r"^[A-Za-z0-9]*$", max_length=128)
+    R2_SECRET_ACCESS_KEY: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    R2_BUCKET: str = Field(default="", pattern=r"^[a-z0-9-]*$", max_length=63)
+    R2_PUBLIC_BASE_URL: str = Field(default="", max_length=200)
+    PROFILE_PHOTO_MAX_BYTES: int = Field(default=2 * 1024 * 1024, ge=50 * 1024, le=10 * 1024 * 1024)
+
+    @property
+    def r2_configured(self) -> bool:
+        return bool(
+            self.R2_ACCOUNT_ID and self.R2_ACCESS_KEY_ID and self.R2_SECRET_ACCESS_KEY.get_secret_value()
+            and self.R2_BUCKET and self.R2_PUBLIC_BASE_URL.startswith("https://")
+        )
+
     # Cloudflare Realtime TURN. Use the TURN key's ID and its API token
     # (shown once when the key is created), not a Connection API app.
     CLOUDFLARE_TURN_ENABLED: bool = False
