@@ -49,6 +49,7 @@ from app.api.routes.admin_invoices import router as admin_invoices_router
 from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.admin_marketing import router as admin_marketing_router
 from app.api.routes.devices import router as devices_router
+from app.api.routes.popups import router as popups_router
 from app.api.routes.referrals import router as referrals_router
 from app.api.routes.referrals_v1 import router as referrals_v1_router
 from app.api.routes.admin_referrals import router as admin_referrals_router
@@ -173,6 +174,7 @@ app = FastAPI(
         {"name": "Admin Host Earnings", "description": "Read-only host earnings for admins: balances per host, one host's payout eligibility, and the per-minute earnings ledger. Requires payouts.read."},
         {"name": "Payout Webhooks", "description": "Signed Cashfree Payouts transfer events. Not for app clients."},
         {"name": "Devices", "description": "Push tokens that let calls ring a phone while the app is closed."},
+        {"name": "Popups", "description": "Offers and alerts the app shows when it opens, set in the admin panel."},
         {"name": "Host Earnings", "description": "Read the authenticated host's earnings in rupees (with legacy coin fields), including the hold period."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -324,6 +326,7 @@ app.include_router(admin_offers_router)
 app.include_router(admin_marketing_router)
 app.include_router(admin_marketing_campaigns_router)
 app.include_router(devices_router)
+app.include_router(popups_router)
 app.include_router(admin_kyc_router)
 app.include_router(admin_bank_verifications_router)
 app.include_router(admin_invoices_router)
