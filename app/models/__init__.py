@@ -9,6 +9,7 @@ from app.models.call import Call
 from app.models.call_history import CallHistory
 from app.models.call_diagnostic_log import CallDiagnosticLog
 from app.models.push_broadcast import PushBroadcast
+from app.models.app_popup import AppPopup, AppPopupView
 from app.models.wallet import Wallet
 from app.models.outbox_event import OutboxEvent
 from app.models.wallet_transaction import WalletTransaction

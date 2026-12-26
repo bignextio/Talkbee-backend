@@ -42,6 +42,9 @@ ROLE_PERMISSIONS: dict[AdminRole, set[str]] = {
         "call_logs.read",
         "notifications.read",
         "notifications.send",
+        # Popups shown when the app opens (offers and alerts).
+        "popups.read",
+        "popups.write",
     },
     AdminRole.ADMIN: {
     },
