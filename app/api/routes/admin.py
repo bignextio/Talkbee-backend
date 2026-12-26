@@ -435,3 +435,7 @@ router.include_router(admin_push_notifications_router)
 from app.api.routes.admin_popups import router as admin_popups_router  # noqa: E402
 
 router.include_router(admin_popups_router)
+
+from app.api.routes.admin_app_versions import router as admin_app_versions_router  # noqa: E402
+
+router.include_router(admin_app_versions_router)

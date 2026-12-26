@@ -50,6 +50,8 @@ from app.api.routes.admin_offers import router as admin_offers_router
 from app.api.routes.admin_marketing import router as admin_marketing_router
 from app.api.routes.devices import router as devices_router
 from app.api.routes.popups import router as popups_router
+from app.api.routes.app_version import router as app_version_router
+from app.core.app_version_middleware import AppVersionMiddleware
 from app.api.routes.referrals import router as referrals_router
 from app.api.routes.referrals_v1 import router as referrals_v1_router
 from app.api.routes.admin_referrals import router as admin_referrals_router
@@ -175,6 +177,12 @@ app = FastAPI(
         {"name": "Payout Webhooks", "description": "Signed Cashfree Payouts transfer events. Not for app clients."},
         {"name": "Devices", "description": "Push tokens that let calls ring a phone while the app is closed."},
         {"name": "Popups", "description": "Offers and alerts the app shows when it opens, set in the admin panel."},
+        {
+            "name": "App Updates",
+            "description": "Whether the installed app should update, from per-platform policies set in the admin "
+            "panel. Apps send X-App-Platform, X-App-Version and X-App-Build; versions below the supported minimum "
+            "get 426 Upgrade Required on other endpoints.",
+        },
         {"name": "Host Earnings", "description": "Read the authenticated host's earnings in rupees (with legacy coin fields), including the hold period."},
         {"name": "Health", "description": "Service and database readiness checks."},
         {"name": "General", "description": "General API information."},
@@ -277,6 +285,9 @@ app.add_exception_handler(
 )
 
 
+# Refuses unsupported app versions (426) before any route runs.
+app.add_middleware(AppVersionMiddleware)
+
 # CORS must wrap sanitized errors so allowed clients can read them.
 app.add_middleware(SensitiveResponseMiddleware)
 
@@ -327,6 +338,7 @@ app.include_router(admin_marketing_router)
 app.include_router(admin_marketing_campaigns_router)
 app.include_router(devices_router)
 app.include_router(popups_router)
+app.include_router(app_version_router)
 app.include_router(admin_kyc_router)
 app.include_router(admin_bank_verifications_router)
 app.include_router(admin_invoices_router)
