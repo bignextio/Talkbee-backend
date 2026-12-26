@@ -65,9 +65,27 @@ def clean_jpeg(data: bytes) -> bytes:
 
 
 def store(user_id: uuid.UUID, data: bytes) -> str:
-    """Uploads a cleaned photo under a new key and returns its public URL."""
+    """Uploads a cleaned photo under a new key and returns its public URL.
+
+    Raises R2Unavailable when the photo can't be read back from its public
+    URL (bucket not public, or R2_PUBLIC_BASE_URL wrong): a URL phones can't
+    load must never be saved on the profile.
+    """
     key = f"avatars/{user_id}/{uuid.uuid4().hex}.jpg"
-    return r2_storage.put(key, clean_jpeg(data), "image/jpeg")
+    url = r2_storage.put(key, clean_jpeg(data), "image/jpeg")
+    status = r2_storage.public_status(url)
+    if status != 200:
+        logger.warning(
+            "Profile photo uploaded to R2 but its public URL answered %s; check that the bucket has "
+            "public access and that R2_PUBLIC_BASE_URL is its public address (%s)",
+            status, r2_storage.public_host(),
+        )
+        try:
+            r2_storage.delete(key)
+        except r2_storage.R2Unavailable:
+            logger.warning("Unreadable profile photo not deleted from R2", exc_info=True)
+        raise r2_storage.R2Unavailable(f"public URL answered {status}")
+    return url
 
 
 def remove_old(user_id: uuid.UUID, url: str | None) -> None:

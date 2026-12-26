@@ -212,10 +212,22 @@ class Settings(BaseSettings):
     PROFILE_PHOTO_MAX_BYTES: int = Field(default=2 * 1024 * 1024, ge=50 * 1024, le=10 * 1024 * 1024)
 
     @property
+    def r2_public_base_problem(self) -> str | None:
+        """Why R2_PUBLIC_BASE_URL can't serve photos to the app, or None."""
+        url = self.R2_PUBLIC_BASE_URL
+        if not url.startswith("https://"):
+            return "R2_PUBLIC_BASE_URL must start with https://"
+        if ".r2.cloudflarestorage.com" in url:
+            # The S3 API endpoint needs signed requests; phones can't load it.
+            return ("R2_PUBLIC_BASE_URL is the private S3 endpoint; use the bucket's public "
+                    "r2.dev URL or custom domain from the bucket's Settings > Public access")
+        return None
+
+    @property
     def r2_configured(self) -> bool:
         return bool(
             self.R2_ACCOUNT_ID and self.R2_ACCESS_KEY_ID and self.R2_SECRET_ACCESS_KEY.get_secret_value()
-            and self.R2_BUCKET and self.R2_PUBLIC_BASE_URL.startswith("https://")
+            and self.R2_BUCKET and self.r2_public_base_problem is None
         )
 
     # Cloudflare Realtime TURN. Use the TURN key's ID and its API token

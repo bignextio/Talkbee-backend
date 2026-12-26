@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
@@ -22,6 +24,8 @@ from app.schemas.profile import (
     UserProfileUpdate,
 )
 
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1", tags=["Profile"])
 
@@ -229,6 +233,8 @@ def upload_profile_photo(
     db: Session = Depends(get_db),
 ) -> ProfileResponse:
     if not settings.r2_configured:
+        if settings.R2_BUCKET and settings.r2_public_base_problem:
+            logger.warning("Profile photo uploads are off: %s", settings.r2_public_base_problem)
         raise HTTPException(status_code=503, detail="Photo uploads aren't available right now.")
     data = photo.file.read(settings.PROFILE_PHOTO_MAX_BYTES + 1)
     if len(data) > settings.PROFILE_PHOTO_MAX_BYTES:

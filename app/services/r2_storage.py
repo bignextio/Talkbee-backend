@@ -67,6 +67,19 @@ def public_url(key: str) -> str:
     return f"{settings.R2_PUBLIC_BASE_URL.rstrip('/')}/{key}"
 
 
+def public_host() -> str:
+    """The host part of R2_PUBLIC_BASE_URL, for logs (never a secret)."""
+    return httpx.URL(settings.R2_PUBLIC_BASE_URL).host if settings.R2_PUBLIC_BASE_URL else ""
+
+
+def public_status(url: str) -> int | None:
+    """HTTP status of a public GET of url (as a phone would load it), or None if unreachable."""
+    try:
+        return httpx.head(url, timeout=8, follow_redirects=True).status_code
+    except httpx.HTTPError:
+        return None
+
+
 def key_of(url: str | None) -> str | None:
     """The object key when url points into our bucket's public URL."""
     base = settings.R2_PUBLIC_BASE_URL.rstrip("/")
