@@ -297,7 +297,8 @@ _EVENTS_EXAMPLE = {"items": [{
     "id": "77777777-7777-4777-8777-777777777777", "event_type": "link_opened", "referral_code": "TEACUP7K3Q",
     "referral_id": None, "user_id": None, "batch_id": "55555555-5555-4555-8555-555555555555", "utm_source": "qr_code",
     "utm_medium": "qr", "utm_campaign": "tea-cup-chennai", "utm_content": "chennai-batch-1",
-    "created_at": "2026-12-20T11:00:00Z",
+    "click_source": "direct", "referrer_host": None, "device": "android", "country": "IN",
+    "region": "Tamil Nadu", "city": "Chennai", "created_at": "2026-12-20T11:00:00Z",
 }], "total": 1, "page": 1, "limit": 50}
 
 
@@ -515,6 +516,12 @@ class CampaignEvent(BaseModel):
     utm_medium: str | None
     utm_campaign: str | None
     utm_content: str | None
+    click_source: str | None = Field(default=None, description="Link clicks: where the visitor came from.")
+    referrer_host: str | None = Field(default=None, description="Link clicks: referring website host, if any.")
+    device: str | None = Field(default=None, description="Link clicks: android, ios, desktop or other.")
+    country: str | None = Field(default=None, description="Link clicks: ISO country code (approximate).")
+    region: str | None = Field(default=None, description="Link clicks: region or state (approximate).")
+    city: str | None = Field(default=None, description="Link clicks: city (approximate), when known.")
     created_at: datetime
 
 

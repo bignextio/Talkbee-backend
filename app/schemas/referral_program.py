@@ -1,9 +1,12 @@
 """Referral program contract: /api/v1/referrals and /api/v1/admin/referrals."""
+import re
 from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.models.referral import CLICK_DEVICES, CLICK_FIELDS, CLICK_SOURCES
 
 QualificationEvent = Literal["paid_call_purchased_coins", "paid_call", "first_purchase"]
 ReferralStatus = Literal["pending", "registered", "qualified", "rewarded", "rejected", "expired"]
@@ -124,7 +127,8 @@ class ReferralLinkOpenedRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [
         {"referral_code": "A1B2C3D4E5"},
         {"referral_code": "TEACUP2027", "utm_source": "qr", "utm_medium": "offline", "utm_campaign": "tea-cup",
-         "utm_content": "chennai-batch-1", "visitor_key": "<hashed visitor key>"},
+         "utm_content": "chennai-batch-1", "visitor_key": "<hashed visitor key>", "click_source": "instagram",
+         "device": "android", "country": "IN", "region": "Tamil Nadu", "city": "Chennai"},
     ]})
     referral_code: str = Field(max_length=64, description="Code from the opened /go/ref/<code> link, as typed in the URL.")
     utm_source: str | None = Field(default=None, max_length=200, description=_UTM_DESCRIPTION)
@@ -135,9 +139,54 @@ class ReferralLinkOpenedRequest(BaseModel):
         default=None, max_length=128,
         description="Opaque per-visitor key computed by the Worker (a hash, never a raw IP). Hashed again before storage.",
     )
+    click_source: str | None = Field(
+        default=None, max_length=40,
+        description="Where the visitor came from, worked out by the Worker from the in-app browser or referring "
+                    "page: " + ", ".join(CLICK_SOURCES) + ". Unknown values are ignored.",
+    )
+    referrer_host: str | None = Field(
+        default=None, max_length=255, description="Host name of the referring website (no path), if any.")
+    device: str | None = Field(
+        default=None, max_length=20, description="android, ios, desktop or other. Unknown values are ignored.")
+    country: str | None = Field(
+        default=None, max_length=8, description="ISO 3166-1 alpha-2 country from Cloudflare, e.g. IN.")
+    region: str | None = Field(default=None, max_length=200, description="Region or state from Cloudflare.")
+    city: str | None = Field(default=None, max_length=200, description="City from Cloudflare, when it has one.")
 
     def utm(self) -> dict:
         return {key: getattr(self, key) for key in ("utm_source", "utm_medium", "utm_campaign", "utm_content")}
+
+    def click(self) -> dict:
+        """Click context, cleaned: anything malformed is dropped, never rejected."""
+        return clean_click({key: getattr(self, key) for key in CLICK_FIELDS})
+
+
+_HOST_RE = re.compile(r"^(?=.{1,100}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+_COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+
+
+def _place(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = " ".join("".join(ch for ch in value if ch.isprintable()).split())[:80]
+    return text or None
+
+
+def clean_click(raw: dict) -> dict:
+    source = (raw.get("click_source") or "").strip().lower()
+    host = (raw.get("referrer_host") or "").strip().lower().rstrip(".")
+    device = (raw.get("device") or "").strip().lower()
+    country = (raw.get("country") or "").strip().upper()
+    cleaned = {
+        "click_source": source if source in CLICK_SOURCES else None,
+        "referrer_host": host if _HOST_RE.fullmatch(host) else None,
+        "device": device if device in CLICK_DEVICES else None,
+        # XX: unknown, T1: Tor (Cloudflare's codes).
+        "country": country if _COUNTRY_RE.fullmatch(country) and country not in ("XX", "T1") else None,
+        "region": _place(raw.get("region")),
+        "city": _place(raw.get("city")),
+    }
+    return {key: value for key, value in cleaned.items() if value is not None}
 
 
 class ReferralFirstOpenRequest(BaseModel):

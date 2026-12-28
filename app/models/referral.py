@@ -164,7 +164,23 @@ class ReferralEvent(Base):
     utm_content: Mapped[str | None] = mapped_column(String(100))
     # Keyed hash of a click's visitor or an app install; never a raw value.
     visitor_hash: Mapped[str | None] = mapped_column(String(64))
+    # Link clicks only, from the Worker: where the visitor came from (see
+    # CLICK_SOURCES), their device and Cloudflare's approximate location.
+    click_source: Mapped[str | None] = mapped_column(String(20))
+    referrer_host: Mapped[str | None] = mapped_column(String(100))
+    device: Mapped[str | None] = mapped_column(String(10))
+    country: Mapped[str | None] = mapped_column(String(2))
+    region: Mapped[str | None] = mapped_column(String(80))
+    city: Mapped[str | None] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+CLICK_SOURCES = (
+    "instagram", "facebook", "whatsapp", "telegram", "x", "linkedin", "snapchat", "youtube", "google",
+    "email", "other_app", "other_website", "direct",
+)
+CLICK_DEVICES = ("android", "ios", "desktop", "other")
+CLICK_FIELDS = ("click_source", "referrer_host", "device", "country", "region", "city")
 
 
 class ReferralReward(Base):

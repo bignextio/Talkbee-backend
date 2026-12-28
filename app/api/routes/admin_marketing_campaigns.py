@@ -435,7 +435,8 @@ def void_expense(
     "/{campaign_id}/analytics", response_model=CampaignAnalytics, summary="Campaign analytics",
     description=(
         "Funnel, money and a daily series for the optional period, with an optional breakdown by batch, "
-        "utm_source, utm_medium or utm_content. Clicks and first opens count when they happened; registrations "
+        "utm_source, utm_medium or utm_content, or of link clicks by click_source, device, country or city "
+        "(approximate, from Cloudflare). Clicks and first opens count when they happened; registrations "
         "and later activity are a cohort of users who registered in the period. Observed values come from "
         "recorded events and ledgers; estimated values are labelled and explained in definitions. At most 366 "
         "days. Requires a Bearer access token for an admin with marketing.read. Request body: none."
@@ -446,8 +447,10 @@ def get_analytics(
     campaign_id: UUID = Path(description="Campaign ID."),
     date_from: datetime | None = Query(None, description="Period start (ISO 8601)."),
     date_to: datetime | None = Query(None, description="Period end, exclusive (ISO 8601)."),
-    group_by: Literal["batch", "utm_source", "utm_medium", "utm_content"] | None = Query(
-        None, description="Optional breakdown: batch, utm_source, utm_medium or utm_content."),
+    group_by: Literal["batch", "utm_source", "utm_medium", "utm_content", "click_source", "device", "country",
+                      "city"] | None = Query(
+        None, description="Optional breakdown: batch, utm_source, utm_medium, utm_content, or for link clicks "
+                          "only click_source, device, country or city (top 200)."),
     db: Session = Depends(get_db),
     _admin: AdminUser = Depends(require_permission("marketing.read")),
 ):

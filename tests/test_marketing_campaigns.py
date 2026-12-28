@@ -669,6 +669,57 @@ def test_link_and_first_open_endpoints_ignore_unknown_codes(env):
     assert after == before + 1
 
 
+def test_clicks_store_source_device_and_location(env):
+    data = env.live(slug="geo-clicks", name="Geo clicks")
+    cid, code = data["id"], data["referral_code"]
+    worker = {"X-Referral-Worker-Secret": SECRET}
+    clicks = [
+        {"click_source": "instagram", "device": "ios", "country": "IN", "region": "Kerala", "city": "Kochi",
+         "visitor_key": "a"},
+        {"click_source": "instagram", "device": "android", "country": "in", "region": "Kerala", "city": "Kochi",
+         "visitor_key": "b"},
+        {"click_source": "other_website", "referrer_host": "WWW.TeaBlog.in.", "device": "desktop", "country": "AE",
+         "region": "Dubai", "city": "Dubai"},
+        # Malformed values are dropped; the click still counts.
+        {"click_source": "myspace", "device": "fridge", "country": "XX", "city": "  ", "referrer_host": "not a host"},
+    ]
+    for extra in clicks:
+        response = env.client.post(f"{V1}/link-opened", headers=worker, json={"referral_code": code, **extra})
+        assert response.json()["data"] == {"recorded": True}, response.text
+
+    events = env.client.get(f"{CAMPAIGNS}/{cid}/events", params={"event_type": "link_opened"}).json()["items"]
+    by_city = {e["city"]: e for e in events}
+    assert by_city["Kochi"]["country"] == "IN" and by_city["Kochi"]["region"] == "Kerala"
+    assert by_city["Dubai"]["referrer_host"] == "www.teablog.in" and by_city["Dubai"]["click_source"] == "other_website"
+    bad = by_city[None]
+    assert (bad["click_source"], bad["device"], bad["country"], bad["referrer_host"]) == (None, None, None, None)
+
+    def breakdown(group):
+        response = env.client.get(f"{CAMPAIGNS}/{cid}/analytics", params={"group_by": group})
+        assert response.status_code == 200, response.text
+        return {row["label"]: row for row in response.json()["breakdown"]}
+
+    countries = breakdown("country")
+    assert countries["IN"]["link_clicks"] == 2 and countries["AE"]["link_clicks"] == 1
+    assert countries["(unknown)"]["link_clicks"] == 1
+    cities = breakdown("city")
+    assert cities["Kochi, Kerala, IN"]["link_clicks"] == 2
+    assert cities["Kochi, Kerala, IN"]["unique_clicks_estimated"] == 2
+    assert cities["Kochi, Kerala, IN"]["key"] == "Kochi|Kerala|IN"
+    assert breakdown("click_source")["instagram"]["link_clicks"] == 2
+    assert breakdown("device")["desktop"]["link_clicks"] == 1
+    assert env.client.get(f"{CAMPAIGNS}/{cid}/analytics", params={"group_by": "latitude"}).status_code == 422
+
+
+def test_link_opened_still_accepts_old_worker_bodies(env):
+    data = env.live(slug="old-worker", name="Old worker")
+    response = env.client.post(f"{V1}/link-opened", headers={"X-Referral-Worker-Secret": SECRET},
+                               json={"referral_code": data["referral_code"], "utm_source": "qr"})
+    assert response.json()["data"] == {"recorded": True}
+    event = env.client.get(f"{CAMPAIGNS}/{data['id']}/events").json()["items"][0]
+    assert event["country"] is None and event["click_source"] is None
+
+
 # --- batches, expenses and permissions -------------------------------------------------
 
 def test_batches_and_expenses(env):

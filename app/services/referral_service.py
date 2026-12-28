@@ -29,6 +29,7 @@ from app.core.exceptions import LocalizedHTTPException
 from app.models.call import Call
 from app.models.outbox_event import OutboxEvent
 from app.models.referral import (
+    CLICK_FIELDS,
     REFERRAL_EVENT_TYPES,
     Referral,
     ReferralCode,
@@ -210,6 +211,7 @@ def record_event(
     batch_id: UUID | None = None,
     utm: dict | None = None,
     visitor_hash: str | None = None,
+    click: dict | None = None,
 ) -> None:
     if event_type not in REFERRAL_EVENT_TYPES:
         raise ValueError(f"Unknown referral event {event_type}")
@@ -225,6 +227,9 @@ def record_event(
         values["visitor_hash"] = visitor_hash
     for key, value in (utm or {}).items():
         if key in ("utm_source", "utm_medium", "utm_campaign", "utm_content") and value:
+            values[key] = value
+    for key, value in (click or {}).items():
+        if key in CLICK_FIELDS and value:
             values[key] = value
     if at is not None:
         values["created_at"] = at

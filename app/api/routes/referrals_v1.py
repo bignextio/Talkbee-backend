@@ -302,7 +302,10 @@ def record_share(
         "the X-Referral-Worker-Secret header, not a user token. Counts a click only; installs are counted when "
         "a referred account registers. Unknown codes are acknowledged but not recorded. Campaign clicks also "
         "store the link's UTM tags, its print batch (utm_content) and a hash of the Worker's visitor key. "
-        "Request body: referral_code and optional utm_source, utm_medium, utm_campaign, utm_content, visitor_key."
+        "Every click also stores the Worker's source, device and approximate location (country, region, city "
+        "from Cloudflare); malformed values are dropped, not rejected. "
+        "Request body: referral_code and optional utm_source, utm_medium, utm_campaign, utm_content, visitor_key, "
+        "click_source, referrer_host, device, country, region, city."
     ),
     responses={
         401: {"description": "Missing or wrong Worker secret."},
@@ -323,7 +326,7 @@ def link_opened(
         raise LocalizedHTTPException(401, "referral.worker_unauthorized")
     try:
         recorded = marketing_campaign_service.record_click(
-            db, body.referral_code, utm=body.utm(), visitor=body.visitor_key,
+            db, body.referral_code, utm=body.utm(), visitor=body.visitor_key, click=body.click(),
         )
         if recorded:
             db.commit()
