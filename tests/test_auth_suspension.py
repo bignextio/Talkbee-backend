@@ -609,6 +609,7 @@ def test_refresh_allows_expired_suspension(
         db,
         token_id,
         "mock-refresh-token",
+        rotation=True,
     )
 
     create_access.assert_called_once_with(

@@ -210,6 +210,10 @@ class Settings(BaseSettings):
     R2_BUCKET: str = Field(default="", pattern=r"^[a-z0-9-]*$", max_length=63)
     R2_PUBLIC_BASE_URL: str = Field(default="", max_length=200)
     PROFILE_PHOTO_MAX_BYTES: int = Field(default=2 * 1024 * 1024, ge=50 * 1024, le=10 * 1024 * 1024)
+    # A refresh token just swapped for a new one is still accepted this long,
+    # so a phone that lost the reply (signal drop, app suspended) or sent two
+    # refreshes at once isn't signed out. 0 turns this off.
+    REFRESH_TOKEN_REUSE_GRACE_SECONDS: int = Field(default=60, ge=0, le=300)
 
     @property
     def r2_public_base_problem(self) -> str | None:

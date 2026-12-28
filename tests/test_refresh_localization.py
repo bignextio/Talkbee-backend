@@ -197,6 +197,7 @@ def test_refresh_localization(
             db,
             token_id,
             "mock-refresh-token",
+            rotation=True,
         )
 
         register.assert_called_once_with(db, user_id)
