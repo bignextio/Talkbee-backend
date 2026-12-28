@@ -98,7 +98,24 @@ def r2(monkeypatch):
 
     monkeypatch.setattr(r2_storage, "put", put)
     monkeypatch.setattr(r2_storage, "delete", deleted.append)
+    monkeypatch.setattr(r2_storage, "public_status", lambda url: 200)
     return stored, deleted
+
+
+def test_a_photo_phones_cant_load_is_not_saved(r2, monkeypatch):
+    stored, deleted = r2
+    monkeypatch.setattr(r2_storage, "public_status", lambda url: 403)
+    with pytest.raises(r2_storage.R2Unavailable):
+        profile_photo.store(uuid4(), _jpeg())
+    assert deleted == list(stored)
+
+
+def test_the_private_s3_endpoint_is_not_a_public_url(r2, monkeypatch):
+    monkeypatch.setattr(settings, "R2_PUBLIC_BASE_URL", "https://acct.r2.cloudflarestorage.com/emotalker-media")
+    assert not settings.r2_configured
+    assert "public" in settings.r2_public_base_problem
+    monkeypatch.setattr(settings, "R2_PUBLIC_BASE_URL", "https://pub-abc.r2.dev")
+    assert settings.r2_configured and settings.r2_public_base_problem is None
 
 
 def test_only_our_own_old_photos_are_deleted(r2):
