@@ -463,8 +463,12 @@ def bonus_code_for(db: Session, raw_code: str | None) -> str | None:
     return db.scalar(select(BonusCampaign.campaign_code).where(BonusCampaign.marketing_campaign_id == code.campaign_id))
 
 
-def record_click(db: Session, raw_code: str, *, utm: dict | None = None, visitor: str | None = None) -> bool:
-    """A /go/ref/<code> open. Campaign clicks carry campaign, batch and UTM tags."""
+def record_click(db: Session, raw_code: str, *, utm: dict | None = None, visitor: str | None = None,
+                 click: dict | None = None) -> bool:
+    """A /go/ref/<code> open. Campaign clicks carry campaign, batch and UTM tags.
+
+    ``click`` is the Worker's cleaned context: source, device and location.
+    """
     normalized = raw_code.strip().upper() if isinstance(raw_code, str) else ""
     code = find_code(db, normalized)
     if code is not None:
@@ -472,12 +476,12 @@ def record_click(db: Session, raw_code: str, *, utm: dict | None = None, visitor
         batch = resolve_batch(db, code.campaign_id, cleaned.get("utm_content"))
         referral_service.record_event(
             db, "link_opened", code=code.code, campaign_id=code.campaign_id,
-            batch_id=batch.id if batch else None, utm=cleaned, visitor_hash=visitor_hash(visitor),
+            batch_id=batch.id if batch else None, utm=cleaned, visitor_hash=visitor_hash(visitor), click=click,
         )
         return True
     if referral_service.active_code(db, normalized) is None:
         return False
-    referral_service.record_event(db, "link_opened", code=normalized)
+    referral_service.record_event(db, "link_opened", code=normalized, click=click)
     return True
 
 
@@ -921,6 +925,9 @@ def list_campaigns(db: Session, *, page: int, limit: int, status: str | None, ca
 
 
 GROUPS = {"batch": "batch_id", "utm_source": "utm_source", "utm_medium": "utm_medium", "utm_content": "utm_content"}
+# Known for link clicks only: registrations can't be tied to a click's
+# location or source, so these breakdowns show clicks.
+CLICK_GROUPS = {"click_source": "click_source", "device": "device", "country": "country", "city": "city"}
 
 
 def campaign_analytics(db: Session, campaign: MarketingCampaign, *, date_from: datetime | None,
@@ -1009,7 +1016,8 @@ def campaign_analytics(db: Session, campaign: MarketingCampaign, *, date_from: d
             {"step": "qualified_referrals", "count": qualified},
         ],
         "daily": _daily(db, campaign, date_from, date_to),
-        "breakdown": _breakdown(db, campaign, group_by, date_from, date_to) if group_by else None,
+        "breakdown": (_click_breakdown(db, campaign, group_by, date_from, date_to) if group_by in CLICK_GROUPS
+                      else _breakdown(db, campaign, group_by, date_from, date_to) if group_by else None),
         "definitions": {
             "link_clicks": "Opens of the campaign link recorded by the link service. A Play Store redirect is a click, not an install.",
             "unique_clicks": "Estimated: distinct visitors per day by a salted hash of network and browser.",
@@ -1018,6 +1026,9 @@ def campaign_analytics(db: Session, campaign: MarketingCampaign, *, date_from: d
             "attributable_host_payouts": "Estimated: host earnings from paid calls made by the cohort.",
             "net_contribution": "Estimated: purchase revenue minus attributable host payouts minus expenses. Coin rewards are not valued in rupees.",
             "roi": "Estimated: net contribution divided by expenses.",
+            "click_breakdown": "Source, device, country and city are known for link clicks only: source from the "
+                               "in-app browser or referring page, location approximate from the visitor's network "
+                               "(Cloudflare). Clicks recorded before this was added show as unknown.",
         },
     }
     return result
@@ -1082,6 +1093,28 @@ def _breakdown(db: Session, campaign: MarketingCampaign, group_by: str, date_fro
     return sorted(rows.values(), key=lambda item: (-item["registrations"], -item["link_clicks"]))
 
 
+def _click_breakdown(db: Session, campaign: MarketingCampaign, group_by: str, date_from, date_to) -> list[dict]:
+    keys = ([ReferralEvent.city, ReferralEvent.region, ReferralEvent.country] if group_by == "city"
+            else [getattr(ReferralEvent, CLICK_GROUPS[group_by])])
+    query = _period(select(*keys, func.count(), func.count(distinct(ReferralEvent.visitor_hash)))
+                    .where(ReferralEvent.campaign_id == campaign.id, ReferralEvent.event_type == "link_opened")
+                    .group_by(*keys), ReferralEvent.created_at, date_from, date_to)
+    rows = []
+    for *values, clicks, unique in db.execute(query).all():
+        if group_by == "city":
+            city, region, country = values
+            key = None if city is None else "|".join(v or "" for v in values)
+            label = ", ".join(v for v in (city, region, country) if v) if city else "(unknown)"
+        else:
+            key = values[0]
+            label = key or "(unknown)"
+        rows.append({"key": key, "label": label, "link_clicks": clicks, "unique_clicks_estimated": unique,
+                     "first_opens": 0, "registrations": 0, "paying_users": 0,
+                     "gross_purchase_revenue": Decimal(0), "qualified_referrals": 0})
+    rows.sort(key=lambda item: (item["key"] is None, -item["link_clicks"], item["label"]))
+    return rows[:200]
+
+
 def list_events(db: Session, campaign_id: UUID, *, page: int, limit: int, event_type: str | None) -> dict:
     query = select(ReferralEvent).where(ReferralEvent.campaign_id == campaign_id)
     if event_type:
@@ -1092,7 +1125,9 @@ def list_events(db: Session, campaign_id: UUID, *, page: int, limit: int, event_
     return {"items": [{
         "id": e.id, "event_type": e.event_type, "referral_code": e.referral_code, "referral_id": e.referral_id,
         "user_id": e.user_id, "batch_id": e.batch_id, "utm_source": e.utm_source, "utm_medium": e.utm_medium,
-        "utm_campaign": e.utm_campaign, "utm_content": e.utm_content, "created_at": e.created_at,
+        "utm_campaign": e.utm_campaign, "utm_content": e.utm_content, "click_source": e.click_source,
+        "referrer_host": e.referrer_host, "device": e.device, "country": e.country, "region": e.region,
+        "city": e.city, "created_at": e.created_at,
     } for e in rows], "total": total, "page": page, "limit": limit}
 
 

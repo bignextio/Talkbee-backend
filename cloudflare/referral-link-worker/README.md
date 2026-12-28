@@ -17,12 +17,22 @@ friend's ten-character code or a marketing campaign code (3-40 letters, digits,
   the UTM tags and a visitor key: a SHA-256 of the client address, browser and
   UTC day, used to estimate unique clicks. The raw address is never sent. The
   API ignores unknown codes. Tracking failures never affect the redirect.
+* Each click also carries where it came from and roughly where the visitor
+  was:
+  * `click_source`: the in-app browser (Instagram, Facebook, WhatsApp, …),
+    else the Android app that opened the browser (`android-app://` referrer),
+    else the referring website (`referrer_host`: host only, never the path or
+    query), else `direct` (QR scans, typed links, apps that hide it).
+  * `device`: android, ios, desktop or other, from the User-Agent.
+  * `country`, `region`, `city`: Cloudflare's `request.cf` geolocation of the
+    visitor's network. Approximate; coordinates and postal code are not sent.
 
 The Worker only checks the code's format. The API validates it at signup.
 
-**Deploy order:** deploy the API first. Older API versions refuse the new
-UTM and `visitor_key` fields, so clicks would stop being counted until the
-API is updated (redirects keep working either way).
+**Deploy order:** deploy the API first. Older API versions refuse new click
+fields (UTM, `visitor_key`, and now source, device and location), so clicks
+would stop being counted until the API is updated (redirects keep working
+either way).
 
 ## Test
 
