@@ -288,6 +288,10 @@ def update_my_language(
         "then issues a replacement access and refresh token "
         "pair in one database transaction. Send the returned "
         "refresh token on the next refresh or logout request. "
+        "A refresh token already exchanged in the last "
+        "REFRESH_TOKEN_REUSE_GRACE_SECONDS (default 60) is accepted "
+        "again while its replacement is still live, so a client "
+        "that lost the reply is not signed out. "
         "This endpoint authenticates using the refresh-token "
         "body, not a Bearer access token."
     ),
@@ -346,6 +350,7 @@ def refresh_access_token(
             db,
             UUID(token_id),
             request.refresh_token,
+            rotation=True,
         )
 
         if not revoked:

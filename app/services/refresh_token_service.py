@@ -2,7 +2,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -10,6 +10,7 @@ from app.core.security import (
     create_refresh_token,
     decode_refresh_token,
 )
+from app.core.config import settings
 from app.models.refresh_token import RefreshToken
 
 
@@ -43,8 +44,22 @@ def revoke_refresh_token(
     db: Session,
     token_id: UUID,
     token: str,
+    *,
+    rotation: bool = False,
 ) -> bool:
+    """Revoke a live refresh token; True if it was live.
+
+    With rotation=True (the /auth/refresh exchange) a token that was itself
+    exchanged within REFRESH_TOKEN_REUSE_GRACE_SECONDS also counts, as long
+    as the token it was exchanged for is still live: the phone that sent it
+    never received, or is still waiting for, the replacement. A token ended
+    by logout or an admin action never gets this grace.
+    """
     now = datetime.now(timezone.utc)
+    values = {"revoked_at": now}
+    if rotation:
+        # The database clock, so it matches the replacement's created_at.
+        values["rotated_at"] = func.now()
 
     result = db.execute(
         update(RefreshToken)
@@ -54,10 +69,37 @@ def revoke_refresh_token(
             RefreshToken.revoked_at.is_(None),
             RefreshToken.expires_at > now,
         )
-        .values(revoked_at=now)
+        .values(**values)
     )
 
-    return result.rowcount == 1
+    if result.rowcount == 1:
+        return True
+    return rotation and _recently_rotated(db, token_id, token, now)
+
+
+def _recently_rotated(db: Session, token_id: UUID, token: str, now: datetime) -> bool:
+    grace = settings.REFRESH_TOKEN_REUSE_GRACE_SECONDS
+    if grace <= 0:
+        return False
+    rotated = db.execute(
+        select(RefreshToken.user_id, RefreshToken.rotated_at).where(
+            RefreshToken.id == token_id,
+            RefreshToken.token_hash == hash_refresh_token(token),
+            RefreshToken.rotated_at.is_not(None),
+            RefreshToken.rotated_at >= func.now() - timedelta(seconds=grace),
+            RefreshToken.expires_at > now,
+        )
+    ).first()
+    if rotated is None:
+        return False
+    user_id, rotated_at = rotated
+    successor = select(RefreshToken.id).where(
+        RefreshToken.user_id == user_id,
+        RefreshToken.revoked_at.is_(None),
+        RefreshToken.expires_at > now,
+        RefreshToken.created_at >= rotated_at,
+    )
+    return bool(db.scalar(select(exists(successor))))
 
 
 # ============================================================

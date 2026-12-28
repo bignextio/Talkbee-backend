@@ -39,6 +39,13 @@ class RefreshToken(Base):
         nullable=True,
     )
 
+    # Set only when the token was exchanged for a new one at /auth/refresh,
+    # not on logout or an admin action.
+    rotated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
